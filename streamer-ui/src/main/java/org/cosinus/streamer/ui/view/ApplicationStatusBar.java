@@ -17,6 +17,7 @@
 package org.cosinus.streamer.ui.view;
 
 import org.cosinus.streamer.ui.action.execute.copy.CopyProgressModel;
+import org.cosinus.streamer.ui.dialog.CopyWorkersDialog;
 import org.cosinus.swing.action.execute.ActionExecutors;
 import org.cosinus.swing.form.Panel;
 import org.cosinus.swing.form.ProgressBar;
@@ -32,6 +33,7 @@ import org.cosinus.swing.worker.WorkerExecutor;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
+import javax.swing.*;
 import java.awt.*;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,8 +41,10 @@ import java.util.stream.Stream;
 
 import static java.awt.BorderLayout.CENTER;
 import static java.awt.BorderLayout.EAST;
+import static java.awt.BorderLayout.WEST;
 import static java.awt.FlowLayout.RIGHT;
 import static org.cosinus.swing.image.icon.IconProvider.ICON_CLOSE;
+import static org.cosinus.swing.image.icon.IconProvider.ICON_EJECT;
 import static org.cosinus.swing.image.icon.IconProvider.ICON_PAUSE;
 import static org.cosinus.swing.image.icon.IconProvider.ICON_RESUME;
 
@@ -50,6 +54,9 @@ import static org.cosinus.swing.image.icon.IconProvider.ICON_RESUME;
  * <p>
  * It shows the overall progress of the running copy workers (copy, move, pack...),
  * with a pause button which pauses (or resumes) all of them and a stop button which cancels all of them.
+ * <p>
+ * On the left of the progress bar, an eject button shows (or hides) the {@link CopyWorkersDialog},
+ * docked above the status bar, which lists the running copies, each one with its own pause and stop buttons.
  * <p>
  * It is registered as progress listener of the copy workers.
  * On each progress event, the overall progress is computed from the progress models
@@ -70,6 +77,8 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
 
     public static final String PROGRESS_SPEED_KEY = "form_copy_overall_speed";
 
+    public static final String SHOW_WORKERS_KEY = "form_copy_show_workers";
+
     private final Translator translator;
 
     private final ApplicationUIHandler uiHandler;
@@ -89,13 +98,29 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
 
     private ProgressBar progressBar;
 
+    private NoBorderButton workersButton;
+
     private NoBorderButton pauseButton;
 
     private NoBorderButton stopButton;
 
+    /**
+     * True while all the running copies are paused: the progress bar is disabled and the pause button resumes them.
+     */
     private boolean progressPaused;
 
+    /**
+     * True after all the copies were paused with the pause button of the status bar,
+     * so that the copies started meanwhile will start also those paused.
+     * <p>
+     * It is not set when the copies are paused one by one from the workers dialog,
+     * and it is reset when a copy is resumed.
+     */
+    private boolean pauseStartedProgresses;
+
     private Panel progressPanel;
+
+    private CopyWorkersDialog workersDialog;
 
     /**
      * @param actionExecutors the action executors, lazy because the copy executors depend on this status bar
@@ -118,6 +143,12 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
         progressBar.setStringPainted(uiHandler.isProgressTextAllowed());
         progressBar.setString("");
 
+        workersButton = new NoBorderButton();
+        workersButton.setIconName(ICON_EJECT);
+        workersButton.setToolTipText(translator.translate(SHOW_WORKERS_KEY));
+        workersButton.setFocusable(false);
+        workersButton.addAction(this::toggleWorkersDialog);
+
         pauseButton = new NoBorderButton();
         pauseButton.setIconName(ICON_PAUSE);
         pauseButton.setToolTipText(translator.translate(PAUSE_PROGRESS_KEY));
@@ -135,6 +166,7 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
         buttonsPanel.add(stopButton);
 
         progressPanel = new Panel(new BorderLayout());
+        progressPanel.add(workersButton, WEST);
         progressPanel.add(progressBar, CENTER);
         progressPanel.add(buttonsPanel, EAST);
         progressPanel.setVisible(false);
@@ -148,6 +180,9 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
     @Override
     public void translate() {
         super.translate();
+        if (workersButton != null) {
+            workersButton.setToolTipText(translator.translate(SHOW_WORKERS_KEY));
+        }
         if (stopButton != null) {
             stopButton.setToolTipText(translator.translate(STOP_PROGRESS_KEY));
         }
@@ -165,11 +200,14 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
     @Override
     public void progressStarted(ProgressModel progressModel) {
         if (isCopyProgress(progressModel)) {
-            if (progressPaused) {
-                // a copy started while paused starts paused too
+            if (pauseStartedProgresses) {
+                // a copy started while all the copies are paused from the status bar starts paused too
                 getRunningCopyWorkers()
+                    .stream()
+                    .filter(worker -> worker.getProgressModel() == progressModel)
                     .forEach(worker -> worker.setPaused(true));
             }
+            updateProgressPaused();
             refreshProgress();
         }
     }
@@ -194,6 +232,7 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
                 hideProgress();
             } else {
                 finishedProgresses.add(progressModel);
+                updateProgressPaused();
                 refreshProgress();
             }
         }
@@ -209,12 +248,76 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
     }
 
     /**
-     * Pause all the running copy workers, or resume them if they are paused.
+     * Pause all the running copy workers, or resume them if they are all paused.
+     * <p>
+     * After pausing, the copies started meanwhile start paused too, until the copies are resumed.
      */
     public void togglePauseAllProgresses() {
-        setProgressPaused(!progressPaused);
+        boolean pause = !progressPaused;
+        pauseStartedProgresses = pause;
         getRunningCopyWorkers()
-            .forEach(worker -> worker.setPaused(progressPaused));
+            .forEach(worker -> worker.setPaused(pause));
+        setProgressPaused(pause);
+        refreshWorkersDialog();
+    }
+
+    /**
+     * Show the dialog with the running copies, docked above the status bar, or hide it if it is shown.
+     */
+    public void toggleWorkersDialog() {
+        if (isWorkersDialogShown()) {
+            closeWorkersDialog();
+        } else {
+            workersDialog = new CopyWorkersDialog(
+                SwingUtilities.getWindowAncestor(this),
+                this,
+                translator,
+                iconInitializer,
+                formatHandler,
+                this::getRunningCopyWorkers,
+                this::updatePausedFromWorkers);
+            workersDialog.showDocked();
+        }
+    }
+
+    public boolean isWorkersDialogShown() {
+        return workersDialog != null && workersDialog.isDisplayable();
+    }
+
+    private void refreshWorkersDialog() {
+        if (isWorkersDialogShown()) {
+            workersDialog.refreshWorkers();
+        }
+    }
+
+    private void closeWorkersDialog() {
+        if (workersDialog != null) {
+            workersDialog.dispose();
+            workersDialog = null;
+        }
+    }
+
+    /**
+     * After a copy is paused or resumed from the workers dialog,
+     * the progress is shown as paused only if all the running copies are paused.
+     * <p>
+     * Pausing a copy from the dialog does not pause the copies started later,
+     * even if all the running copies are paused.
+     */
+    private void updatePausedFromWorkers() {
+        updateProgressPaused();
+        if (!progressPaused) {
+            pauseStartedProgresses = false;
+        }
+        refreshProgress();
+    }
+
+    /**
+     * Show the progress as paused only if all the running copies are paused.
+     */
+    private void updateProgressPaused() {
+        List<Worker<?, ?, ?>> workers = getRunningCopyWorkers();
+        setProgressPaused(!workers.isEmpty() && workers.stream().allMatch(Worker::isPaused));
     }
 
     private void setProgressPaused(boolean progressPaused) {
@@ -233,7 +336,7 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
      *
      * @return the running copy workers
      */
-    private List<Worker<?, ?, ?>> getRunningCopyWorkers() {
+    List<Worker<?, ?, ?>> getRunningCopyWorkers() {
         return actionExecutors.getActionExecutors()
             .stream()
             .filter(WorkerExecutor.class::isInstance)
@@ -254,6 +357,7 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
      * which run in parallel, and the remaining time is estimated from it.
      */
     private void refreshProgress() {
+        refreshWorkersDialog();
         showProgress(Stream.concat(
                 getRunningCopyWorkers()
                     .stream()
@@ -294,11 +398,13 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
      * Hide the progress from the status bar.
      */
     private void hideProgress() {
+        closeWorkersDialog();
         finishedProgresses.clear();
         progressBar.setIndeterminate(false);
         progressBar.setValue(0);
         progressBar.setString("");
         progressBar.setToolTipText(null);
+        pauseStartedProgresses = false;
         setProgressPaused(false);
         progressPanel.setVisible(false);
         revalidate();

@@ -17,10 +17,15 @@ package org.cosinus.streamer.ui.view;
 
 import org.cosinus.streamer.api.Streamer;
 import org.cosinus.streamer.ui.action.execute.copy.CopyProgressModel;
+import org.cosinus.streamer.ui.dialog.CopyWorkersDialog;
 import org.cosinus.swing.action.execute.ActionExecutors;
 import org.cosinus.swing.action.execute.ActionModel;
+import org.cosinus.swing.context.ApplicationContextInjector;
+import org.cosinus.swing.error.ErrorHandler;
+import org.cosinus.swing.worker.WorkerProperties;
 import org.cosinus.swing.form.Panel;
 import org.cosinus.swing.form.ProgressBar;
+import org.cosinus.swing.form.control.NoBorderButton;
 import org.cosinus.swing.format.FormatHandler;
 import org.cosinus.swing.icon.IconHolder;
 import org.cosinus.swing.image.icon.IconInitializer;
@@ -30,24 +35,34 @@ import org.cosinus.swing.ui.ApplicationUIHandler;
 import org.cosinus.swing.worker.Worker;
 import org.cosinus.swing.worker.WorkerExecutor;
 import org.cosinus.swing.worker.WorkerModel;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
+import java.awt.*;
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static java.awt.BorderLayout.CENTER;
+import static java.awt.BorderLayout.WEST;
+import static java.util.Collections.emptyList;
 import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.stream.Collectors.joining;
 import static org.cosinus.streamer.ui.view.ApplicationStatusBar.PROGRESS_SPEED_KEY;
+import static org.cosinus.streamer.ui.view.ApplicationStatusBar.SHOW_WORKERS_KEY;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
 
 /**
  * The application status bar shows the overall progress of the running copy workers:
@@ -59,6 +74,12 @@ import static org.junit.Assert.assertTrue;
  * <p>
  * The tooltip also shows the overall speed (the sum of the speeds of the running copies)
  * and the remaining time estimated from it.
+ * <p>
+ * The eject button, on the left of the progress bar, shows (or hides) the dialog with the running copies,
+ * which follows the copies started and finished, and from which a single copy can be paused.
+ * The tests of the shown dialog need a display.
+ * Its buttons are styled with the {@link ApplicationUIHandler} injected through the static application context,
+ * so a minimal context is created, with the beans used by the status bar and by the test workers.
  * <p>
  * The test workers are not started: the progress events are sent to the status bar by the test,
  * and a worker is finished by running it synchronously.
@@ -79,15 +100,32 @@ public class ApplicationStatusBarTest {
 
     private Panel progressPanel;
 
+    private NoBorderButton workersButton;
+
+    private AnnotationConfigApplicationContext context;
+
+    private ApplicationContextInjector contextInjector;
+
     @Before
     public void setUp() throws Exception {
         workerExecutor = new TestWorkerExecutor();
         actionExecutors = new ActionExecutors(Set.of(workerExecutor));
 
         Translator translator = new TestTranslator();
+        ApplicationUIHandler uiHandler = new ApplicationUIHandler(translator, emptySet());
+        context = new AnnotationConfigApplicationContext();
+        context.registerBean(Translator.class, () -> translator);
+        context.registerBean(ApplicationUIHandler.class, () -> uiHandler);
+        // used by the test workers
+        context.registerBean(ActionExecutors.class, () -> actionExecutors);
+        context.registerBean(ErrorHandler.class, () -> new ErrorHandler(translator, null));
+        context.registerBean(WorkerProperties.class, WorkerProperties::new);
+        context.refresh();
+        contextInjector = new ApplicationContextInjector(context);
+
         statusBar = new ApplicationStatusBar(
             translator,
-            new ApplicationUIHandler(translator, emptySet()),
+            uiHandler,
             new TestIconInitializer(),
             formatHandler,
             actionExecutors);
@@ -95,6 +133,17 @@ public class ApplicationStatusBarTest {
 
         progressBar = getField("progressBar");
         progressPanel = getField("progressPanel");
+        workersButton = getField("workersButton");
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        CopyWorkersDialog workersDialog = getField("workersDialog");
+        if (workersDialog != null) {
+            workersDialog.dispose();
+        }
+        contextInjector.destroy();
+        context.close();
     }
 
     @Test
@@ -342,6 +391,221 @@ public class ApplicationStatusBarTest {
         updateCopy(copy, 100 * KILO, 400 * KILO, 10 * KILO);
 
         assertProgress(25);
+    }
+
+    @Test
+    public void testEjectButtonIsOnTheLeftOfTheProgressBar() {
+        BorderLayout layout = (BorderLayout) progressPanel.getLayout();
+
+        assertSame(workersButton, layout.getLayoutComponent(WEST));
+        assertSame(progressBar, layout.getLayoutComponent(CENTER));
+        assertEquals(SHOW_WORKERS_KEY, workersButton.getToolTipText());
+    }
+
+    @Test
+    public void testEjectButtonShowsTheRunningCopies() throws Exception {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+
+        workersButton.doClick();
+
+        assertTrue(statusBar.isWorkersDialogShown());
+        assertEquals(List.of(copy1, copy2), workersDialog().getListedWorkers());
+    }
+
+    @Test
+    public void testEjectButtonHidesTheShownCopies() {
+        assumeDisplay();
+        startCopy("copy");
+
+        workersButton.doClick();
+        workersButton.doClick();
+
+        assertFalse(statusBar.isWorkersDialogShown());
+    }
+
+    @Test
+    public void testShownCopiesDoNotIncludeOtherWorkers() throws Exception {
+        assumeDisplay();
+        startWorker("other", new ProgressModel());
+
+        workersButton.doClick();
+
+        assertEquals(emptyList(), workersDialog().getListedWorkers());
+    }
+
+    @Test
+    public void testStartedCopyIsAddedToTheShownCopies() throws Exception {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        workersButton.doClick();
+
+        TestWorker copy2 = startCopy("copy2");
+
+        assertEquals(List.of(copy1, copy2), workersDialog().getListedWorkers());
+    }
+
+    @Test
+    public void testShownCopiesAreUpdatedOnProgress() throws Exception {
+        assumeDisplay();
+        TestWorker copy = startCopy("copy");
+        workersButton.doClick();
+
+        ((CopyProgressModel<Streamer<?>, Streamer<?>>) copy.getProgressModel()).setTotalItems(4);
+        updateCopy(copy, 0, 100);
+
+        assertEquals("action_preparing[4]", workersDialog().getWorkerRow(copy).getFileLabel().getText());
+    }
+
+    @Test
+    public void testFinishedCopyIsRemovedFromTheShownCopies() throws Exception {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        workersButton.doClick();
+
+        finishCopy(copy1);
+
+        assertTrue(statusBar.isWorkersDialogShown());
+        assertEquals(List.of(copy2), workersDialog().getListedWorkers());
+    }
+
+    @Test
+    public void testShownCopiesAreHiddenWhenAllCopiesFinish() {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        workersButton.doClick();
+
+        finishCopy(copy1);
+        finishCopy(copy2);
+
+        assertFalse(statusBar.isWorkersDialogShown());
+    }
+
+    @Test
+    public void testShownCopiesAreHiddenWhenAllCopiesAreStopped() {
+        assumeDisplay();
+        startCopy("copy");
+        workersButton.doClick();
+
+        statusBar.stopAllProgresses();
+
+        assertFalse(statusBar.isWorkersDialogShown());
+    }
+
+    @Test
+    public void testProgressIsPausedOnlyWhenAllCopiesArePausedFromTheShownCopies() throws Exception {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        workersButton.doClick();
+
+        workersDialog().getWorkerRow(copy1).getPauseButton().doClick();
+
+        assertTrue(copy1.isPaused());
+        assertFalse(copy2.isPaused());
+        assertTrue(progressBar.isEnabled());
+
+        workersDialog().getWorkerRow(copy2).getPauseButton().doClick();
+
+        assertTrue(copy2.isPaused());
+        assertFalse(progressBar.isEnabled());
+
+        workersDialog().getWorkerRow(copy1).getPauseButton().doClick();
+
+        assertFalse(copy1.isPaused());
+        assertTrue(progressBar.isEnabled());
+    }
+
+    @Test
+    public void testPauseAllIsShownInTheShownCopies() throws Exception {
+        assumeDisplay();
+        TestWorker copy = startCopy("copy");
+        workersButton.doClick();
+
+        statusBar.togglePauseAllProgresses();
+
+        assertEquals("form_copy_resume", workersDialog().getWorkerRow(copy).getPauseButton().getToolTipText());
+    }
+
+    @Test
+    public void testCopyStartedWhilePausedDoesNotPauseTheResumedCopies() {
+        TestWorker copy1 = startCopy("copy1");
+        statusBar.togglePauseAllProgresses();
+        copy1.setPaused(false);
+
+        TestWorker copy2 = startCopy("copy2");
+
+        assertTrue(copy2.isPaused());
+        assertFalse(copy1.isPaused());
+    }
+
+    @Test
+    public void testCopyStartedAfterPausingTheOnlyCopyFromTheShownCopiesRuns() throws Exception {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        workersButton.doClick();
+        workersDialog().getWorkerRow(copy1).getPauseButton().doClick();
+        assertFalse(progressBar.isEnabled());
+
+        TestWorker copy2 = startCopy("copy2");
+        workersButton.doClick();
+        workersButton.doClick();
+
+        assertTrue(copy1.isPaused());
+        assertFalse(copy2.isPaused());
+        assertTrue(progressBar.isEnabled());
+        assertEquals("form_copy_resume", workersDialog().getWorkerRow(copy1).getPauseButton().getToolTipText());
+        assertEquals("form_copy_pause", workersDialog().getWorkerRow(copy2).getPauseButton().getToolTipText());
+    }
+
+    @Test
+    public void testCopyStartedAfterResumingACopyPausedFromTheStatusBarRuns() throws Exception {
+        assumeDisplay();
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        statusBar.togglePauseAllProgresses();
+        workersButton.doClick();
+        workersDialog().getWorkerRow(copy1).getPauseButton().doClick();
+
+        TestWorker copy3 = startCopy("copy3");
+
+        assertFalse(copy1.isPaused());
+        assertTrue(copy2.isPaused());
+        assertFalse(copy3.isPaused());
+    }
+
+    @Test
+    public void testCopyStartedAfterResumingAllFromTheStatusBarRuns() {
+        startCopy("copy1");
+        statusBar.togglePauseAllProgresses();
+        statusBar.togglePauseAllProgresses();
+
+        TestWorker copy2 = startCopy("copy2");
+
+        assertFalse(copy2.isPaused());
+        assertTrue(progressBar.isEnabled());
+    }
+
+    @Test
+    public void testProgressIsPausedWhenTheOnlyRunningCopyFinishes() {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        copy1.setPaused(true);
+
+        finishCopy(copy2);
+
+        assertFalse(progressBar.isEnabled());
+    }
+
+    private void assumeDisplay() {
+        assumeFalse("The copies dialog needs a display", GraphicsEnvironment.isHeadless());
+    }
+
+    private CopyWorkersDialog workersDialog() throws ReflectiveOperationException {
+        return getField("workersDialog");
     }
 
     private TestWorker startCopy(String id) {
