@@ -16,6 +16,7 @@
 
 package org.cosinus.streamer.ui.view;
 
+import org.cosinus.stream.swing.ExtendedContainer;
 import org.cosinus.streamer.ui.action.execute.copy.CopyProgressModel;
 import org.cosinus.streamer.ui.dialog.CopyWorkersDialog;
 import org.cosinus.swing.action.execute.ActionExecutors;
@@ -43,6 +44,7 @@ import static java.awt.BorderLayout.CENTER;
 import static java.awt.BorderLayout.EAST;
 import static java.awt.BorderLayout.WEST;
 import static java.awt.FlowLayout.RIGHT;
+import static javax.swing.SwingUtilities.getWindowAncestor;
 import static org.cosinus.swing.image.icon.IconProvider.ICON_CLOSE;
 import static org.cosinus.swing.image.icon.IconProvider.ICON_EJECT;
 import static org.cosinus.swing.image.icon.IconProvider.ICON_PAUSE;
@@ -67,7 +69,7 @@ import static org.cosinus.swing.image.icon.IconProvider.ICON_RESUME;
  * so that the overall progress does not go back when one of them finishes.
  */
 @Component
-public class ApplicationStatusBar extends Panel implements ProgressListener<ProgressModel> {
+public class ApplicationStatusBar extends Panel implements ProgressListener<ProgressModel>, ExtendedContainer {
 
     public static final String STOP_PROGRESS_KEY = "form_copy_cancel";
 
@@ -139,6 +141,9 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
 
     @Override
     public void initComponents() {
+        // the components are initialized again when the application frame is reloaded
+        boolean reinitialized = progressBar != null;
+
         progressBar = new ProgressBar();
         progressBar.setStringPainted(uiHandler.isProgressTextAllowed());
         progressBar.setString("");
@@ -172,9 +177,33 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
         progressPanel.setVisible(false);
 
         setLayout(new BorderLayout());
+        removeAll();
         add(progressPanel, CENTER);
 
         updatePauseButton();
+        if (reinitialized) {
+            restoreProgress();
+        }
+    }
+
+    /**
+     * After the components are re-initialized (e.g. the application frame is reloaded on preferences change),
+     * show again the progress of the running copies, if any.
+     * <p>
+     * The workers dialog is closed, since it was created with the previous look-and-feel.
+     */
+    private void restoreProgress() {
+        closeWorkersDialog();
+        if (getRunningCopyWorkers().isEmpty()) {
+            finishedProgresses.clear();
+            pauseStartedProgresses = false;
+            setProgressPaused(false);
+        } else {
+            updateProgressPaused();
+            refreshProgress();
+        }
+        revalidate();
+        repaint();
     }
 
     @Override
@@ -269,7 +298,7 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
             closeWorkersDialog();
         } else {
             workersDialog = new CopyWorkersDialog(
-                SwingUtilities.getWindowAncestor(this),
+                getWindowAncestor(this),
                 this,
                 translator,
                 iconInitializer,
@@ -409,5 +438,18 @@ public class ApplicationStatusBar extends Panel implements ProgressListener<Prog
         progressPanel.setVisible(false);
         revalidate();
         repaint();
+    }
+
+    @Override
+    public void updateForm() {
+        super.updateForm();
+        if (isWorkersDialogShown()) {
+            workersDialog.updateForm();
+        }
+    }
+
+    @Override
+    public Stream<java.awt.Component> streamAdditionalContainers() {
+        return Stream.of(workersDialog);
     }
 }

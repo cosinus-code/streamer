@@ -25,6 +25,7 @@ import org.cosinus.swing.form.control.NoBorderButton;
 import org.cosinus.swing.format.FormatHandler;
 import org.cosinus.swing.image.icon.IconInitializer;
 import org.cosinus.swing.translate.Translator;
+import org.cosinus.swing.window.Dialog;
 import org.cosinus.swing.worker.Worker;
 
 import javax.swing.*;
@@ -71,7 +72,7 @@ import static org.cosinus.swing.image.icon.IconProvider.ICON_RESUME;
  * and the width of the anchor, the longer names being truncated) and as high as all the rows,
  * with a vertical scroll bar only above a maximum height.
  */
-public class CopyWorkersDialog extends JDialog {
+public class CopyWorkersDialog extends Dialog<Void> {
 
     public static final String WORKERS_TITLE_KEY = "form_copy_workers";
 
@@ -128,7 +129,7 @@ public class CopyWorkersDialog extends JDialog {
                              final FormatHandler formatHandler,
                              final Supplier<List<Worker<?, ?, ?>>> runningWorkers,
                              final Runnable workerPauseListener) {
-        super(owner, translator.translate(WORKERS_TITLE_KEY), ModalityType.MODELESS);
+        super(owner, translator.translate(WORKERS_TITLE_KEY), false);
         this.anchor = anchor;
         this.translator = translator;
         this.iconInitializer = iconInitializer;

@@ -56,6 +56,7 @@ import static java.util.Collections.emptyMap;
 import static java.util.Collections.emptySet;
 import static java.util.stream.Collectors.joining;
 import static org.cosinus.streamer.ui.view.ApplicationStatusBar.PROGRESS_SPEED_KEY;
+import static org.cosinus.streamer.ui.view.ApplicationStatusBar.RESUME_PROGRESS_KEY;
 import static org.cosinus.streamer.ui.view.ApplicationStatusBar.SHOW_WORKERS_KEY;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -598,6 +599,112 @@ public class ApplicationStatusBarTest {
         finishCopy(copy2);
 
         assertFalse(progressBar.isEnabled());
+    }
+
+    @Test
+    public void testReinitializedStatusBarHasOnlyTheNewProgress() throws Exception {
+        startCopy("copy");
+
+        reinitialize();
+
+        assertEquals(1, statusBar.getComponentCount());
+        assertSame(progressPanel, statusBar.getComponent(0));
+        assertSame(progressPanel, ((BorderLayout) statusBar.getLayout()).getLayoutComponent(CENTER));
+    }
+
+    @Test
+    public void testProgressIsShownAgainAfterReinitializingWhileACopyIsRunning() throws Exception {
+        TestWorker copy = startCopy("copy");
+        updateCopy(copy, 30, 120);
+
+        reinitialize();
+
+        assertTrue(progressPanel.isVisible());
+        assertProgress(25);
+        assertTrue(statusBar.getPreferredSize().height > 0);
+    }
+
+    @Test
+    public void testProgressIsHiddenAfterReinitializingWithoutRunningCopies() throws Exception {
+        reinitialize();
+
+        assertFalse(progressPanel.isVisible());
+    }
+
+    @Test
+    public void testFinishedCopiesAreStillCountedAfterReinitializing() throws Exception {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        updateCopy(copy1, 100, 100);
+        updateCopy(copy2, 0, 100);
+        finishCopy(copy1);
+
+        reinitialize();
+        updateCopy(copy2, 50, 100);
+
+        assertProgress(75);
+    }
+
+    @Test
+    public void testPausedProgressIsKeptAfterReinitializing() throws Exception {
+        startCopy("copy");
+        statusBar.togglePauseAllProgresses();
+
+        reinitialize();
+
+        assertFalse(progressBar.isEnabled());
+        assertEquals(RESUME_PROGRESS_KEY, pauseButton().getToolTipText());
+
+        TestWorker started = startCopy("started");
+        assertTrue(started.isPaused());
+    }
+
+    @Test
+    public void testProgressIsUpdatedAfterReinitializing() throws Exception {
+        TestWorker copy = startCopy("copy");
+
+        reinitialize();
+        updateCopy(copy, 60, 120);
+
+        assertProgress(50);
+    }
+
+    @Test
+    public void testProgressIsHiddenWhenTheCopyFinishesAfterReinitializing() throws Exception {
+        TestWorker copy = startCopy("copy");
+
+        reinitialize();
+        finishCopy(copy);
+
+        assertFalse(progressPanel.isVisible());
+    }
+
+    @Test
+    public void testWorkersDialogIsClosedWhenReinitializing() throws Exception {
+        assumeDisplay();
+        startCopy("copy");
+        workersButton.doClick();
+        assertTrue(statusBar.isWorkersDialogShown());
+
+        reinitialize();
+
+        assertFalse(statusBar.isWorkersDialogShown());
+        workersButton.doClick();
+        assertTrue(statusBar.isWorkersDialogShown());
+    }
+
+    /**
+     * Initialize the status bar components again, as on application frame reload (e.g. look-and-feel change).
+     */
+    private void reinitialize() throws ReflectiveOperationException {
+        statusBar.initComponents();
+        progressBar = getField("progressBar");
+        progressPanel = getField("progressPanel");
+        workersButton = getField("workersButton");
+    }
+
+    private NoBorderButton pauseButton() throws ReflectiveOperationException {
+        return getField("pauseButton");
     }
 
     private void assumeDisplay() {
