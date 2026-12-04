@@ -60,7 +60,13 @@ public class AddressBar extends Panel {
 
     @Override
     public void initComponents() {
+        // the components are initialized again when the application frame is reloaded:
+        // keep the current address
+        String address = addressField != null ? addressField.getText() : null;
         addressField = new TextField();
+        if (address != null) {
+            addressField.setText(address);
+        }
 
         backButton = new SimpleButton(ICON_BACK, "<");
         nextButton = new SimpleButton(ICON_NEXT, ">");
@@ -77,6 +83,7 @@ public class AddressBar extends Panel {
         addressPanel = new Panel(new BorderLayout());
         addressPanel.add(addressField);
 
+        removeAll();
         setLayout(layout);
         add(backButton);
         add(nextButton);

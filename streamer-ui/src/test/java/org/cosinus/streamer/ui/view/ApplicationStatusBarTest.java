@@ -35,6 +35,8 @@ import org.cosinus.swing.ui.ApplicationUIHandler;
 import org.cosinus.swing.worker.Worker;
 import org.cosinus.swing.worker.WorkerExecutor;
 import org.cosinus.swing.worker.WorkerModel;
+import org.cosinus.swing.window.WindowSettings;
+import org.cosinus.swing.window.WindowSettingsHandler;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -121,6 +123,8 @@ public class ApplicationStatusBarTest {
         context.registerBean(ActionExecutors.class, () -> actionExecutors);
         context.registerBean(ErrorHandler.class, () -> new ErrorHandler(translator, null));
         context.registerBean(WorkerProperties.class, WorkerProperties::new);
+        // used by the copies dialog
+        context.registerBean(WindowSettingsHandler.class, TestWindowSettingsHandler::new);
         context.refresh();
         contextInjector = new ApplicationContextInjector(context);
 
@@ -873,6 +877,22 @@ public class ApplicationStatusBarTest {
 
         @Override
         public void updateIcon(IconHolder... iconHolders) {
+        }
+    }
+
+    /**
+     * Window settings handler for the dialogs which do not manage their window settings:
+     * nothing is loaded or saved.
+     */
+    private static class TestWindowSettingsHandler implements WindowSettingsHandler {
+
+        @Override
+        public WindowSettings loadWindowSettings(WindowSettings defaultSettings) {
+            return defaultSettings;
+        }
+
+        @Override
+        public void saveWindowSettings(WindowSettings settings) {
         }
     }
 }
