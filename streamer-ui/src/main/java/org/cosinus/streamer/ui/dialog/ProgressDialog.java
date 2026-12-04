@@ -142,14 +142,9 @@ public abstract class ProgressDialog<M extends ProgressModel>
         super.cancel();
     }
 
-    void runProgressInBackground() {
+    protected void runProgressInBackground() {
         runInBackground = true;
         dispose();
-        //TODO:
-        //action.setPriority(Thread.MIN_PRIORITY);
-        //dialogHandler.showBackgroundProgress(action);
-//        actionExecutors.getActionExecutor(CopyActionModel.class)
-//                .ifPresent(executor -> executor.runInBackground(actionModel.getActionId()));
     }
 
     @Override

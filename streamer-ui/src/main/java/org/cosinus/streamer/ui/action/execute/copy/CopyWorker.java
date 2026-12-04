@@ -29,10 +29,17 @@ import org.cosinus.streamer.api.Streamer;
 import org.cosinus.streamer.api.StreamerFilter;
 import org.cosinus.streamer.api.expand.BinaryExpanderHandler;
 import org.cosinus.streamer.api.transform.TransformBinaryStreamerHandler;
+import org.cosinus.streamer.ui.action.progress.ProgressFormHandler;
+import org.cosinus.streamer.ui.view.ApplicationStatusBar;
+import org.cosinus.swing.action.execute.ActionModel;
 import org.cosinus.swing.error.ActionException;
 import org.cosinus.swing.format.FormatHandler;
+import org.cosinus.swing.preference.Preferences;
+import org.cosinus.swing.progress.ProgressListener;
+import org.cosinus.swing.progress.ProgressModel;
 import org.cosinus.swing.worker.PipelineWorker;
 import org.cosinus.swing.worker.Worker;
+import org.cosinus.swing.worker.WorkerListener;
 import org.cosinus.swing.worker.WorkerModel;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -45,12 +52,15 @@ import static java.util.Optional.ofNullable;
 import static java.util.function.Predicate.not;
 import static org.apache.commons.io.file.PathUtils.getBaseName;
 import static org.cosinus.stream.FlatStreamingStrategy.IN_DEPTH;
+import static org.cosinus.streamer.ui.preference.StreamerPreferences.WAIT_FOR_COPY;
 
 /**
  * {@link Worker} for copying streamers from a source parent streamer to target parent streamer
  */
 public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
     extends PipelineWorker<WorkerModel<CopyUnit<S, T>>, CopyUnit<S, T>, CopyProgressModel<S, T>> {
+
+    public static final int COPY_ASYNC_DELAY = 10;
 
     @Autowired
     protected FormatHandler formatHandler;
@@ -60,6 +70,15 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
 
     @Autowired
     private TransformBinaryStreamerHandler transformBinaryStreamerHandler;
+
+    @Autowired
+    private Preferences preferences;
+
+    @Autowired
+    protected ProgressFormHandler progressFormHandler;
+
+    @Autowired
+    private ApplicationStatusBar applicationStatusBar;
 
     protected final ParentStreamer<S> source;
 
@@ -74,6 +93,11 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
 
     private final StreamingStrategy streamingStrategy;
 
+    /**
+     * True after the copy was sent to background from its progress dialog
+     */
+    private volatile boolean runInBackground;
+
     public CopyWorker(CopyActionModel copyActionModel, WorkerModel<CopyUnit<S, T>> workerModel) {
         super(copyActionModel, workerModel, new CopyProgressModel());
         this.source = (ParentStreamer<S>) copyActionModel.getSource();
@@ -87,6 +111,14 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
     @Override
     public CopyStrategy getPipelineStrategy() {
         return copyStrategy;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void registerCopyProgressListener() {
+        ProgressListener<CopyProgressModel<S, T>> progressListener = preferences.booleanPreference(WAIT_FOR_COPY) ?
+            (ProgressListener) progressFormHandler.createCopyProgressDialog(actionModel, getId()) :
+            (ProgressListener) applicationStatusBar;
+        registerListener(progressListener);
     }
 
     @Override
@@ -158,6 +190,28 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
             progress.updateStreamerProgress(skippedDataSize);
             progress.finishStreamerProgress();
         });
+    }
+
+    /**
+     * Continue the copy in background, after its progress dialog was closed by "Run in background":
+     * show its progress in the application status bar and use the background delay.
+     * <p>
+     * It must be called on the event dispatch thread while the worker is not done.
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void runInBackground() {
+        runInBackground = true;
+        registerListener((ProgressListener) applicationStatusBar);
+        applicationStatusBar.progressStarted(progressModel);
+    }
+
+    /**
+     * @return no delay while the user waits for the copy to finish, otherwise the background delay
+     * to keep the application responsive
+     */
+    @Override
+    protected Integer getDelay() {
+        return preferences.booleanPreference(WAIT_FOR_COPY) && !runInBackground ? 0 : COPY_ASYNC_DELAY;
     }
 
     private class CopyBinaryListener implements PipelineListener<byte[]> {

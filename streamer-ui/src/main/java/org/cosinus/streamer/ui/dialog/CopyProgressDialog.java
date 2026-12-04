@@ -18,15 +18,19 @@ package org.cosinus.streamer.ui.dialog;
 
 import org.cosinus.streamer.api.Streamer;
 import org.cosinus.streamer.ui.action.execute.copy.CopyProgressModel;
+import org.cosinus.streamer.ui.action.execute.copy.CopyWorker;
 import org.cosinus.swing.action.execute.ActionModel;
 import org.cosinus.swing.image.icon.IconHandler;
 import org.cosinus.swing.window.Frame;
+import org.cosinus.swing.worker.Worker;
+import org.cosinus.swing.worker.WorkerExecutor;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import javax.swing.*;
 import java.awt.*;
 
 import static java.awt.BorderLayout.NORTH;
+import static java.util.function.Predicate.not;
 import static java.awt.BorderLayout.SOUTH;
 import static javax.swing.JLabel.CENTER;
 
@@ -91,6 +95,28 @@ public class CopyProgressDialog<S extends Streamer<?>> extends ProgressDialog<Co
         setSize(new Dimension(463, 193));
     }
 
+    /**
+     * Hide the dialog and continue the copy in background, with its progress in the application status bar.
+     * <p>
+     * This runs on the event dispatch thread, like the worker finishing (which also removes it from its executor),
+     * so the worker cannot finish between it is found and it is sent to background.
+     */
+    @Override
+    protected void runProgressInBackground() {
+        super.runProgressInBackground();
+        actionExecutors.getActionExecutor(actionModel)
+            .filter(WorkerExecutor.class::isInstance)
+            .map(executor -> (WorkerExecutor<?, ?>) executor)
+            .flatMap(executor -> executor.getWorkers()
+                .stream()
+                .filter(worker -> workerId.equals(worker.getId()))
+                .filter(not(Worker::isDone))
+                .findFirst())
+            .filter(CopyWorker.class::isInstance)
+            .map(CopyWorker.class::cast)
+            .ifPresent(CopyWorker::runInBackground);
+    }
+
     @Override
     public void progressUpdated(final CopyProgressModel progress) {
         updateActionStatus(progress);
@@ -99,7 +125,7 @@ public class CopyProgressDialog<S extends Streamer<?>> extends ProgressDialog<Co
     }
 
     protected void updateActionStatus(final CopyProgressModel progress) {
-        boolean preparingAction = progress.getProgressDone() <= 0;
+        boolean preparingAction = progress.isIndeterminate();
         itemProgressBar.setIndeterminate(preparingAction);
         String actionStatus = preparingAction ?
             translator.translate("action_preparing", progress.getTotalItems()) :

@@ -96,7 +96,7 @@
       "type": "boolean",
       "value": true
     },
-    "run-background": {
+    "wait-for-copy": {
       "type": "boolean",
       "value": false
     },

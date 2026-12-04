@@ -16,8 +16,11 @@
 
 package org.cosinus.streamer.ui.view.table.details;
 
-import org.cosinus.streamer.ui.view.table.TableCellRenderer;
+import org.cosinus.streamer.api.Streamable;
 import org.cosinus.streamer.ui.view.ViewItem;
+import org.cosinus.streamer.ui.view.table.TableCellRenderer;
+import org.cosinus.swing.form.Panel;
+import org.cosinus.swing.form.ProgressBar;
 import org.cosinus.swing.format.FormatHandler;
 import org.cosinus.swing.icon.IconSize;
 import org.cosinus.swing.text.HtmlText;
@@ -28,6 +31,7 @@ import javax.swing.border.Border;
 import java.awt.*;
 import java.util.Objects;
 
+import static java.lang.Math.clamp;
 import static java.util.Optional.ofNullable;
 import static java.util.function.Predicate.not;
 import static org.cosinus.swing.border.Borders.emptyBorder;
@@ -42,10 +46,44 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
 
     public static final int CELL_HORIZONTAL_MARGIN = 3;
 
+    public static final int PROGRESS_BAR_HEIGHT = 4;
+
+    public static final int PROGRESS_BAR_BOTTOM_MARGIN = 2;
+
     public static final Border CELL_BORDER = emptyBorder(0, CELL_HORIZONTAL_MARGIN, 0, CELL_HORIZONTAL_MARGIN);
+
+    public static final int PROGRESS_MAXIMUM = 1000;
 
     @Autowired
     protected FormatHandler formatHandler;
+
+    private final Panel cellPanel;
+
+    private final JLabel iconLabel;
+
+    private final ProgressBar progressBar;
+
+    public DetailsCellRenderer() {
+        progressBar = new ProgressBar(0, PROGRESS_MAXIMUM);
+        progressBar.setPreferredSize(new Dimension(0, PROGRESS_BAR_HEIGHT));
+        progressBar.setBorderPainted(false);
+
+        iconLabel = new JLabel();
+        iconLabel.setVerticalAlignment(SwingConstants.CENTER);
+        iconLabel.setBorder(emptyBorder(2, 0, 0, getIconTextGap()));
+
+        Panel textPanel = new Panel(new BorderLayout());
+        textPanel.setOpaque(false);
+        textPanel.setBorder(emptyBorder(0, 0, PROGRESS_BAR_BOTTOM_MARGIN, 0));
+        textPanel.add(this, BorderLayout.CENTER);
+        textPanel.add(progressBar, BorderLayout.SOUTH);
+
+        cellPanel = new Panel(new BorderLayout());
+        cellPanel.setOpaque(true);
+        cellPanel.setBorder(CELL_BORDER);
+        cellPanel.add(iconLabel, BorderLayout.WEST);
+        cellPanel.add(textPanel, BorderLayout.CENTER);
+    }
 
     @Override
     public Component getCellComponent(JLabel label,
@@ -55,7 +93,7 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
                                       int row,
                                       int column) {
 
-        setBorder(CELL_BORDER);
+        setBorder(null);
 
         ofNullable(item)
             .filter(ViewItem::isTopItem)
@@ -80,6 +118,30 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
             }
         }.getHtml());
 
-        return label;
+        iconLabel.setIcon(label.getIcon());
+        label.setIcon(null);
+
+        progressBar.setVisible(item != null && !item.isTopItem() && !item.isParent());
+        ofNullable(item)
+            .map(ViewItem::getStreamable)
+            .ifPresent(streamable -> progressBar.setValue(getProgress(streamable)));
+        cellPanel.setBackground(label.getBackground());
+
+        return cellPanel;
+    }
+
+    /**
+     * Get the progress of the size of a streamable relative to its full size.
+     *
+     * @param streamable the streamable
+     * @return the progress, from 0 to {@link #PROGRESS_MAXIMUM}; complete if the full size is unknown
+     */
+    private int getProgress(Streamable streamable) {
+        long fullSize = streamable.getFullSize();
+        if (fullSize <= 0) {
+            return PROGRESS_MAXIMUM;
+        }
+        long size = clamp(streamable.getSize(), 0, fullSize);
+        return (int) (size * PROGRESS_MAXIMUM / fullSize);
     }
 }

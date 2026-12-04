@@ -38,7 +38,7 @@ public interface StreamerPreferences {
     String PREVIEW_LIMIT = "preview-limit";
     String LANGUAGE = "language";
     String ICON_SIZE = "icon-size";
-    String RUN_BACKGROUND = "run-background";
+    String WAIT_FOR_COPY = "wait-for-copy";
     String SHOW_LINE_NUMBERS = "show-line-numbers";
     String CHECK_UPDATE = "check-update";
     String SHOW_TREE_FILES = "show-tree-files";

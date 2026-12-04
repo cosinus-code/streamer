@@ -75,6 +75,11 @@ public abstract class StreamerDelegate<T, S extends Streamer<?>> implements Stre
     }
 
     @Override
+    public long getFullSize() {
+        return delegate.getFullSize();
+    }
+
+    @Override
     public long lastModified() {
         return delegate.lastModified();
     }

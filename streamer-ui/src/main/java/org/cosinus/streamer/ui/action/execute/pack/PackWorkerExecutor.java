@@ -61,7 +61,7 @@ public class PackWorkerExecutor extends WorkerExecutor<PackActionModel, PackWork
                     .ifPresent(StreamerView::reload);
             }
         });
-        packWorker.registerListener(progressFormHandler.createCopyProgressDialog(packModel, packWorker.getId()));
+        packWorker.registerCopyProgressListener();
         return packWorker;
     }
 

@@ -68,7 +68,7 @@ public class MoveWorkerExecutor extends WorkerExecutor<MoveActionModel, MoveWork
                     .ifPresent(StreamerView::reload);
             }
         });
-        moveWorker.registerListener(progressFormHandler.createCopyProgressDialog(moveModel, moveWorker.getId()));
+        moveWorker.registerCopyProgressListener();
         return moveWorker;
     }
 

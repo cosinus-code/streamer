@@ -72,7 +72,7 @@ public class StreamersProgressDialog extends ProgressDialog<StreamersProgressMod
 
     @Override
     public void progressUpdated(StreamersProgressModel progressModel) {
-        if (progressModel.getProgressDone() <= 0) {
+        if (progressModel.isIndeterminate()) {
             actionLabel.setText(translator.translate("action_preparing",
                 progressModel.getProgressTotalSize()));
             progressBar.setIndeterminate(true);

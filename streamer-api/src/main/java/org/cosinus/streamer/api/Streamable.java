@@ -97,6 +97,17 @@ public interface Streamable {
         return -1;
     }
 
+    /**
+     * Get the full size of this streamable, which is the size it will have when complete.
+     * <p>
+     * By default, it is the current size.
+     *
+     * @return the full size
+     */
+    default long getFullSize() {
+        return getSize();
+    }
+
     default long lastModified() {
         return 0;
     }

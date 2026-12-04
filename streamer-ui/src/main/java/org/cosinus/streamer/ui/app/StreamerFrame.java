@@ -27,6 +27,7 @@ import java.awt.*;
 
 import static java.awt.BorderLayout.CENTER;
 import static java.awt.BorderLayout.NORTH;
+import static java.awt.BorderLayout.SOUTH;
 import static java.util.Arrays.stream;
 import static org.cosinus.streamer.ui.action.execute.find.FindActionModel.findLastStreamerAndDo;
 import static org.cosinus.streamer.ui.preference.StreamerPreferences.ADDRESS_BAR;
@@ -46,14 +47,18 @@ public class StreamerFrame extends SwingApplicationFrame {
 
     private final ActionExecutors actionExecutors;
 
+    private final ApplicationStatusBar applicationStatusBar;
+
     public StreamerFrame(final StreamerViewHandler streamerViewHandler,
                          final Preferences preferences,
                          final AddressBar addressBar,
-                         final ActionExecutors actionExecutors) {
+                         final ActionExecutors actionExecutors,
+                         final ApplicationStatusBar applicationStatusBar) {
         this.streamerViewHandler = streamerViewHandler;
         this.preferences = preferences;
         this.addressBar = addressBar;
         this.actionExecutors = actionExecutors;
+        this.applicationStatusBar = applicationStatusBar;
     }
 
     @Override
@@ -64,6 +69,7 @@ public class StreamerFrame extends SwingApplicationFrame {
         split.initComponent();
 
         addressBar.initComponents();
+        applicationStatusBar.initComponents();
 
         stream(PanelLocation.values())
             .forEach(this::addStreamerPanel);
@@ -75,6 +81,8 @@ public class StreamerFrame extends SwingApplicationFrame {
 
         getContentPane().add(addressBar, NORTH);
         setVisibleAddressBar(preferences.booleanPreference(ADDRESS_BAR));
+
+        getContentPane().add(applicationStatusBar, SOUTH);
     }
 
     public void setVisibleAddressBar(boolean visible) {

@@ -1,0 +1,307 @@
+/*
+ * Copyright 2025 Cosinus Software
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.cosinus.streamer.ui.view;
+
+import org.cosinus.streamer.ui.action.execute.copy.CopyProgressModel;
+import org.cosinus.swing.action.execute.ActionExecutors;
+import org.cosinus.swing.form.Panel;
+import org.cosinus.swing.form.ProgressBar;
+import org.cosinus.swing.form.control.NoBorderButton;
+import org.cosinus.swing.format.FormatHandler;
+import org.cosinus.swing.image.icon.IconInitializer;
+import org.cosinus.swing.progress.ProgressListener;
+import org.cosinus.swing.progress.ProgressModel;
+import org.cosinus.swing.translate.Translator;
+import org.cosinus.swing.ui.ApplicationUIHandler;
+import org.cosinus.swing.worker.Worker;
+import org.cosinus.swing.worker.WorkerExecutor;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Component;
+
+import java.awt.*;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
+
+import static java.awt.BorderLayout.CENTER;
+import static java.awt.BorderLayout.EAST;
+import static java.awt.FlowLayout.RIGHT;
+import static org.cosinus.swing.image.icon.IconProvider.ICON_CLOSE;
+import static org.cosinus.swing.image.icon.IconProvider.ICON_PAUSE;
+import static org.cosinus.swing.image.icon.IconProvider.ICON_RESUME;
+
+/**
+ * The application status bar, placed at the bottom of the main application frame,
+ * stretched on the whole width of the frame.
+ * <p>
+ * It shows the overall progress of the running copy workers (copy, move, pack...),
+ * with a pause button which pauses (or resumes) all of them and a stop button which cancels all of them.
+ * <p>
+ * It is registered as progress listener of the copy workers.
+ * On each progress event, the overall progress is computed from the progress models
+ * of the running workers of all the worker executors.
+ * Only the workers with a {@link CopyProgressModel} are taken into account.
+ * <p>
+ * The finished copies are counted as fully done until all the copies are finished,
+ * so that the overall progress does not go back when one of them finishes.
+ */
+@Component
+public class ApplicationStatusBar extends Panel implements ProgressListener<ProgressModel> {
+
+    public static final String STOP_PROGRESS_KEY = "form_copy_cancel";
+
+    public static final String PAUSE_PROGRESS_KEY = "form_copy_pause";
+
+    public static final String RESUME_PROGRESS_KEY = "form_copy_resume";
+
+    public static final String PROGRESS_SPEED_KEY = "form_copy_overall_speed";
+
+    private final Translator translator;
+
+    private final ApplicationUIHandler uiHandler;
+
+    private final IconInitializer iconInitializer;
+
+    private final FormatHandler formatHandler;
+
+    private final ActionExecutors actionExecutors;
+
+    /**
+     * The progress models of the copies finished while other copies are still running.
+     * <p>
+     * They are kept because the finished workers are removed from their executors.
+     */
+    private final List<ProgressModel> finishedProgresses = new CopyOnWriteArrayList<>();
+
+    private ProgressBar progressBar;
+
+    private NoBorderButton pauseButton;
+
+    private NoBorderButton stopButton;
+
+    private boolean progressPaused;
+
+    private Panel progressPanel;
+
+    /**
+     * @param actionExecutors the action executors, lazy because the copy executors depend on this status bar
+     */
+    public ApplicationStatusBar(final Translator translator,
+                                final ApplicationUIHandler uiHandler,
+                                final IconInitializer iconInitializer,
+                                final FormatHandler formatHandler,
+                                @Lazy final ActionExecutors actionExecutors) {
+        this.translator = translator;
+        this.uiHandler = uiHandler;
+        this.iconInitializer = iconInitializer;
+        this.formatHandler = formatHandler;
+        this.actionExecutors = actionExecutors;
+    }
+
+    @Override
+    public void initComponents() {
+        progressBar = new ProgressBar();
+        progressBar.setStringPainted(uiHandler.isProgressTextAllowed());
+        progressBar.setString("");
+
+        pauseButton = new NoBorderButton();
+        pauseButton.setIconName(ICON_PAUSE);
+        pauseButton.setToolTipText(translator.translate(PAUSE_PROGRESS_KEY));
+        pauseButton.setFocusable(false);
+        pauseButton.addAction(this::togglePauseAllProgresses);
+
+        stopButton = new NoBorderButton();
+        stopButton.setIconName(ICON_CLOSE);
+        stopButton.setFocusable(false);
+        stopButton.setToolTipText(translator.translate(STOP_PROGRESS_KEY));
+        stopButton.addAction(this::stopAllProgresses);
+
+        Panel buttonsPanel = new Panel(new FlowLayout(RIGHT, 0, 0));
+        buttonsPanel.add(pauseButton);
+        buttonsPanel.add(stopButton);
+
+        progressPanel = new Panel(new BorderLayout());
+        progressPanel.add(progressBar, CENTER);
+        progressPanel.add(buttonsPanel, EAST);
+        progressPanel.setVisible(false);
+
+        setLayout(new BorderLayout());
+        add(progressPanel, CENTER);
+
+        updatePauseButton();
+    }
+
+    @Override
+    public void translate() {
+        super.translate();
+        if (stopButton != null) {
+            stopButton.setToolTipText(translator.translate(STOP_PROGRESS_KEY));
+        }
+        if (pauseButton != null) {
+            updatePauseButton();
+        }
+    }
+
+    private void updatePauseButton() {
+        pauseButton.setIconName(progressPaused ? ICON_RESUME : ICON_PAUSE);
+        pauseButton.setToolTipText(translator.translate(progressPaused ? RESUME_PROGRESS_KEY : PAUSE_PROGRESS_KEY));
+        iconInitializer.updateIcon(pauseButton);
+    }
+
+    @Override
+    public void progressStarted(ProgressModel progressModel) {
+        if (isCopyProgress(progressModel)) {
+            if (progressPaused) {
+                // a copy started while paused starts paused too
+                getRunningCopyWorkers()
+                    .forEach(worker -> worker.setPaused(true));
+            }
+            refreshProgress();
+        }
+    }
+
+    @Override
+    public void progressUpdated(ProgressModel progressModel) {
+        if (isCopyProgress(progressModel)) {
+            refreshProgress();
+        }
+    }
+
+    /**
+     * When a copy is finished, it is kept as fully done in the overall progress,
+     * or the progress is hidden if no other copy is still running.
+     * <p>
+     * The finished worker is still in its executor at this point, but it is done.
+     */
+    @Override
+    public void progressFinished(ProgressModel progressModel) {
+        if (isCopyProgress(progressModel)) {
+            if (getRunningCopyWorkers().isEmpty()) {
+                hideProgress();
+            } else {
+                finishedProgresses.add(progressModel);
+                refreshProgress();
+            }
+        }
+    }
+
+    /**
+     * Cancel all the running copy workers.
+     */
+    public void stopAllProgresses() {
+        getRunningCopyWorkers()
+            .forEach(Worker::cancel);
+        hideProgress();
+    }
+
+    /**
+     * Pause all the running copy workers, or resume them if they are paused.
+     */
+    public void togglePauseAllProgresses() {
+        setProgressPaused(!progressPaused);
+        getRunningCopyWorkers()
+            .forEach(worker -> worker.setPaused(progressPaused));
+    }
+
+    private void setProgressPaused(boolean progressPaused) {
+        this.progressPaused = progressPaused;
+        progressBar.setEnabled(!progressPaused);
+        updatePauseButton();
+    }
+
+    private boolean isCopyProgress(ProgressModel progressModel) {
+        return progressModel instanceof CopyProgressModel;
+    }
+
+    /**
+     * Get the running copy workers of all the worker executors:
+     * the workers which are not done and have a {@link CopyProgressModel}.
+     *
+     * @return the running copy workers
+     */
+    private List<Worker<?, ?, ?>> getRunningCopyWorkers() {
+        return actionExecutors.getActionExecutors()
+            .stream()
+            .filter(WorkerExecutor.class::isInstance)
+            .map(executor -> (WorkerExecutor<?, ?>) executor)
+            .<Worker<?, ?, ?>>flatMap(executor -> executor.getWorkers().stream())
+            .filter(worker -> !worker.isDone())
+            .filter(worker -> isCopyProgress(worker.getProgressModel()))
+            .toList();
+    }
+
+    /**
+     * Show the overall progress of all the running copy workers in the status bar.
+     * <p>
+     * The overall progress is indeterminate while nothing was done yet.
+     * The finished copies are counted as fully done.
+     * <p>
+     * The overall speed is the sum of the speeds of the running copies,
+     * which run in parallel, and the remaining time is estimated from it.
+     */
+    private void refreshProgress() {
+        showProgress(Stream.concat(
+                getRunningCopyWorkers()
+                    .stream()
+                    .<ProgressModel>map(Worker::getProgressModel),
+                finishedProgresses
+                    .stream()
+                    .map(ProgressModel::finished))
+            .reduce(new ProgressModel(), ProgressModel::combine));
+    }
+
+    /**
+     * Show a progress in the status bar.
+     * <p>
+     * The progress is indeterminate while nothing was done yet or the total progress size is unknown.
+     * The tooltip shows the speed and the remaining time, if the speed is known and the progress is not paused.
+     *
+     * @param progressModel the progress to show
+     */
+    private void showProgress(ProgressModel progressModel) {
+        boolean indeterminate = progressModel.isIndeterminate();
+        progressBar.setIndeterminate(indeterminate);
+        progressBar.setValue(indeterminate ? 0 : progressModel.getProgressPercent());
+        String progressText = indeterminate ? null : progressModel.getProgressPercent() + "%";
+        progressBar.setString(progressText != null ? progressText : "");
+        progressBar.setToolTipText(progressText == null || progressModel.getSpeed() <= 0 || progressPaused ?
+            progressText :
+            progressText + " - " + translator.translate(PROGRESS_SPEED_KEY,
+                formatHandler.formatMemorySize(progressModel.getSpeed()),
+                formatHandler.formatTime(progressModel.getRemainingTime())));
+        if (!progressPanel.isVisible()) {
+            progressPanel.setVisible(true);
+            revalidate();
+            repaint();
+        }
+    }
+
+    /**
+     * Hide the progress from the status bar.
+     */
+    private void hideProgress() {
+        finishedProgresses.clear();
+        progressBar.setIndeterminate(false);
+        progressBar.setValue(0);
+        progressBar.setString("");
+        progressBar.setToolTipText(null);
+        setProgressPaused(false);
+        progressPanel.setVisible(false);
+        revalidate();
+        repaint();
+    }
+}

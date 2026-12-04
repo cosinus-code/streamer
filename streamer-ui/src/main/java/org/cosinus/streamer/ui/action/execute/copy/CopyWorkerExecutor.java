@@ -16,8 +16,6 @@
 
 package org.cosinus.streamer.ui.action.execute.copy;
 
-import org.cosinus.streamer.api.ParentStreamer;
-import org.cosinus.streamer.api.meta.RootStreamer;
 import org.cosinus.streamer.ui.action.progress.ProgressFormHandler;
 import org.cosinus.streamer.ui.view.StreamerView;
 import org.cosinus.streamer.ui.view.StreamerViewHandler;
@@ -97,7 +95,8 @@ public class CopyWorkerExecutor extends WorkerExecutor<CopyActionModel, CopyWork
                     .ifPresent(StreamerView::reload);
             }
         });
-        copyWorker.registerListener(progressFormHandler.createCopyProgressDialog(copyModel, copyWorker.getId()));
+        copyWorker.registerCopyProgressListener();
+
         return copyWorker;
     }
 

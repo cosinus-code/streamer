@@ -1,0 +1,507 @@
+/*
+ * Copyright 2025 Cosinus Software
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.cosinus.streamer.ui.view;
+
+import org.cosinus.streamer.api.Streamer;
+import org.cosinus.streamer.ui.action.execute.copy.CopyProgressModel;
+import org.cosinus.swing.action.execute.ActionExecutors;
+import org.cosinus.swing.action.execute.ActionModel;
+import org.cosinus.swing.form.Panel;
+import org.cosinus.swing.form.ProgressBar;
+import org.cosinus.swing.format.FormatHandler;
+import org.cosinus.swing.icon.IconHolder;
+import org.cosinus.swing.image.icon.IconInitializer;
+import org.cosinus.swing.progress.ProgressModel;
+import org.cosinus.swing.translate.Translator;
+import org.cosinus.swing.ui.ApplicationUIHandler;
+import org.cosinus.swing.worker.Worker;
+import org.cosinus.swing.worker.WorkerExecutor;
+import org.cosinus.swing.worker.WorkerModel;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.lang.reflect.Field;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static java.util.Collections.emptyMap;
+import static java.util.Collections.emptySet;
+import static java.util.stream.Collectors.joining;
+import static org.cosinus.streamer.ui.view.ApplicationStatusBar.PROGRESS_SPEED_KEY;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * The application status bar shows the overall progress of the running copy workers:
+ * the sum of their progress done over the sum of their total progress size.
+ * <p>
+ * The copy workers are taken from the worker executors,
+ * only the workers with a {@link CopyProgressModel} being taken into account.
+ * A finished copy is counted as fully done until all the copies are finished, when the progress is hidden.
+ * <p>
+ * The tooltip also shows the overall speed (the sum of the speeds of the running copies)
+ * and the remaining time estimated from it.
+ * <p>
+ * The test workers are not started: the progress events are sent to the status bar by the test,
+ * and a worker is finished by running it synchronously.
+ */
+public class ApplicationStatusBarTest {
+
+    private static final long KILO = 1024;
+
+    private final FormatHandler formatHandler = new FormatHandler();
+
+    private TestWorkerExecutor workerExecutor;
+
+    private ActionExecutors actionExecutors;
+
+    private ApplicationStatusBar statusBar;
+
+    private ProgressBar progressBar;
+
+    private Panel progressPanel;
+
+    @Before
+    public void setUp() throws Exception {
+        workerExecutor = new TestWorkerExecutor();
+        actionExecutors = new ActionExecutors(Set.of(workerExecutor));
+
+        Translator translator = new TestTranslator();
+        statusBar = new ApplicationStatusBar(
+            translator,
+            new ApplicationUIHandler(translator, emptySet()),
+            new TestIconInitializer(),
+            formatHandler,
+            actionExecutors);
+        statusBar.initComponents();
+
+        progressBar = getField("progressBar");
+        progressPanel = getField("progressPanel");
+    }
+
+    @Test
+    public void testProgressIsHiddenWhenNothingIsRunning() {
+        assertFalse(progressPanel.isVisible());
+    }
+
+    @Test
+    public void testProgressIsIndeterminateWhileNothingIsDone() {
+        TestWorker copy = startCopy("copy");
+
+        assertTrue(progressPanel.isVisible());
+        assertTrue(progressBar.isIndeterminate());
+        assertEquals("", progressBar.getString());
+        assertNull(progressBar.getToolTipText());
+
+        updateCopy(copy, 0, 100);
+
+        assertTrue(progressBar.isIndeterminate());
+    }
+
+    @Test
+    public void testProgressOfASingleCopy() {
+        TestWorker copy = startCopy("copy");
+        updateCopy(copy, 30, 120);
+
+        assertProgress(25);
+    }
+
+    @Test
+    public void testOverallProgressCombinesAllCopies() {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+
+        updateCopy(copy1, 50, 100);
+        updateCopy(copy2, 0, 300);
+        assertProgress(12);
+
+        updateCopy(copy2, 150, 300);
+        assertProgress(50);
+    }
+
+    @Test
+    public void testOverallProgressIsWeightedByTheCopySizes() {
+        TestWorker small = startCopy("small");
+        TestWorker big = startCopy("big");
+
+        updateCopy(small, 10, 10);
+        updateCopy(big, 0, 990);
+
+        assertProgress(1);
+    }
+
+    @Test
+    public void testCopyNotYetSizedDoesNotCountInTheOverallProgress() {
+        TestWorker copy1 = startCopy("copy1");
+        startCopy("copy2");
+
+        updateCopy(copy1, 40, 100);
+
+        assertProgress(40);
+    }
+
+    @Test
+    public void testOverallProgressDoesNotExceedHundredPercent() {
+        TestWorker copy = startCopy("copy");
+        updateCopy(copy, 150, 100);
+
+        assertProgress(100);
+    }
+
+    @Test
+    public void testFinishedCopyCountsAsDoneUntilAllCopiesAreFinished() {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        updateCopy(copy1, 50, 100);
+        updateCopy(copy2, 100, 300);
+        assertProgress(37);
+
+        finishCopy(copy1);
+
+        assertTrue(progressPanel.isVisible());
+        assertProgress(50);
+
+        // the finished worker is removed from its executor, but still counted
+        workerExecutor.remove(copy1.getId());
+        updateCopy(copy2, 150, 300);
+
+        assertProgress(62);
+
+        finishCopy(copy2);
+
+        assertFalse(progressPanel.isVisible());
+        assertFalse(progressBar.isIndeterminate());
+        assertEquals(0, progressBar.getValue());
+        assertEquals("", progressBar.getString());
+        assertNull(progressBar.getToolTipText());
+    }
+
+    @Test
+    public void testNewCopyStartsAfterAllPreviousCopiesAreFinished() {
+        TestWorker copy1 = startCopy("copy1");
+        updateCopy(copy1, 100, 100);
+        finishCopy(copy1);
+
+        TestWorker copy2 = startCopy("copy2");
+        updateCopy(copy2, 25, 100);
+
+        assertProgress(25);
+    }
+
+    @Test
+    public void testWorkersWithoutCopyProgressAreSkipped() {
+        TestWorker other = startWorker("other", new ProgressModel());
+        other.getProgressModel().updateProgress(90, 100);
+        statusBar.progressUpdated(other.getProgressModel());
+
+        assertFalse(progressPanel.isVisible());
+
+        TestWorker copy = startCopy("copy");
+        updateCopy(copy, 25, 100);
+
+        assertProgress(25);
+
+        statusBar.togglePauseAllProgresses();
+        statusBar.stopAllProgresses();
+
+        assertFalse(other.isPaused());
+        assertFalse(other.isCancelled());
+    }
+
+    @Test
+    public void testFinishedCopiesAreForgottenWhenStopped() {
+        TestWorker copy1 = startCopy("copy1");
+        startCopy("copy2");
+        updateCopy(copy1, 100, 100);
+        finishCopy(copy1);
+
+        statusBar.stopAllProgresses();
+
+        TestWorker copy3 = startCopy("copy3");
+        updateCopy(copy3, 10, 100);
+
+        assertProgress(10);
+    }
+
+    @Test
+    public void testStopCancelsTheRunningCopiesAndHidesTheProgress() {
+        TestWorker finishedCopy = startCopy("copy1");
+        TestWorker runningCopy = startCopy("copy2");
+        finishCopy(finishedCopy);
+
+        statusBar.stopAllProgresses();
+
+        assertFalse(finishedCopy.isCancelled());
+        assertTrue(runningCopy.isCancelled());
+        assertFalse(progressPanel.isVisible());
+    }
+
+    @Test
+    public void testPauseAndResumeTheRunningCopies() {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+
+        statusBar.togglePauseAllProgresses();
+
+        assertTrue(copy1.isPaused());
+        assertTrue(copy2.isPaused());
+        assertFalse(progressBar.isEnabled());
+
+        statusBar.togglePauseAllProgresses();
+
+        assertFalse(copy1.isPaused());
+        assertFalse(copy2.isPaused());
+        assertTrue(progressBar.isEnabled());
+    }
+
+    @Test
+    public void testCopyStartedWhilePausedStartsPaused() {
+        startCopy("copy1");
+        statusBar.togglePauseAllProgresses();
+
+        TestWorker copy2 = startCopy("copy2");
+
+        assertTrue(copy2.isPaused());
+    }
+
+    @Test
+    public void testPauseIsResetWhenAllCopiesAreFinished() {
+        TestWorker copy1 = startCopy("copy1");
+        statusBar.togglePauseAllProgresses();
+        finishCopy(copy1);
+
+        TestWorker copy2 = startCopy("copy2");
+
+        assertFalse(copy2.isPaused());
+        assertTrue(progressBar.isEnabled());
+    }
+
+    @Test
+    public void testTooltipShowsTheSpeedAndTheRemainingTime() {
+        TestWorker copy = startCopy("copy");
+        updateCopy(copy, 100 * KILO, 400 * KILO, 10 * KILO);
+
+        assertProgress(25, speedTooltip(25, 10 * KILO, 30));
+    }
+
+    @Test
+    public void testTooltipShowsTheOverallSpeedOfTheRunningCopies() {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        updateCopy(copy1, 100 * KILO, 500 * KILO, 10 * KILO);
+        updateCopy(copy2, 100 * KILO, 500 * KILO, 30 * KILO);
+
+        // remaining 800K at 40K/s
+        assertProgress(20, speedTooltip(20, 40 * KILO, 20));
+    }
+
+    @Test
+    public void testFinishedCopyDoesNotCountInTheOverallSpeed() {
+        TestWorker copy1 = startCopy("copy1");
+        TestWorker copy2 = startCopy("copy2");
+        updateCopy(copy1, 100 * KILO, 100 * KILO, 50 * KILO);
+        updateCopy(copy2, 100 * KILO, 300 * KILO, 20 * KILO);
+
+        finishCopy(copy1);
+
+        // remaining 200K at 20K/s, done 200K of 400K
+        assertProgress(50, speedTooltip(50, 20 * KILO, 10));
+    }
+
+    @Test
+    public void testTooltipShowsOnlyThePercentWhileTheSpeedIsUnknown() {
+        TestWorker copy = startCopy("copy");
+        updateCopy(copy, 50, 100);
+
+        assertProgress(50);
+    }
+
+    @Test
+    public void testTooltipShowsOnlyThePercentWhilePaused() {
+        TestWorker copy = startCopy("copy");
+        statusBar.togglePauseAllProgresses();
+
+        updateCopy(copy, 100 * KILO, 400 * KILO, 10 * KILO);
+
+        assertProgress(25);
+    }
+
+    private TestWorker startCopy(String id) {
+        return startWorker(id, new TestCopyProgressModel());
+    }
+
+    private TestWorker startWorker(String id, ProgressModel progressModel) {
+        workerExecutor.execute(new TestActionModel(id, progressModel));
+        TestWorker worker = workerExecutor.lastWorker;
+        statusBar.progressStarted(progressModel);
+        return worker;
+    }
+
+    private void updateCopy(TestWorker copy, long progressDone, long progressTotalSize) {
+        updateCopy(copy, progressDone, progressTotalSize, 0);
+    }
+
+    private void updateCopy(TestWorker copy, long progressDone, long progressTotalSize, long speed) {
+        TestCopyProgressModel progressModel = (TestCopyProgressModel) copy.getProgressModel();
+        progressModel.updateProgress(progressDone, progressTotalSize);
+        progressModel.speed = speed;
+        statusBar.progressUpdated(progressModel);
+    }
+
+    /**
+     * Finish a copy as its worker does: the worker is done
+     * and still in its executor when the progress finished event is sent.
+     */
+    private void finishCopy(TestWorker copy) {
+        copy.run();
+        assertTrue(copy.isDone());
+        statusBar.progressFinished(copy.getProgressModel());
+    }
+
+    private String speedTooltip(int percent, long speed, long remainingSeconds) {
+        return percent + "% - " + TestTranslator.format(PROGRESS_SPEED_KEY,
+            formatHandler.formatMemorySize(speed),
+            formatHandler.formatTime(remainingSeconds));
+    }
+
+    private void assertProgress(int expectedPercent) {
+        assertProgress(expectedPercent, expectedPercent + "%");
+    }
+
+    private void assertProgress(int expectedPercent, String expectedTooltip) {
+        assertTrue(progressPanel.isVisible());
+        assertFalse(progressBar.isIndeterminate());
+        assertEquals(expectedPercent, progressBar.getValue());
+        assertEquals(expectedPercent + "%", progressBar.getString());
+        assertEquals(expectedTooltip, progressBar.getToolTipText());
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T getField(String name) throws ReflectiveOperationException {
+        Field field = ApplicationStatusBar.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return (T) field.get(statusBar);
+    }
+
+    private record TestActionModel(String executionId, ProgressModel progressModel) implements ActionModel {
+
+        @Override
+        public String getExecutionId() {
+            return executionId;
+        }
+
+        @Override
+        public String getActionId() {
+            return TestWorkerExecutor.TEST_ACTION_ID;
+        }
+    }
+
+    /**
+     * Copy progress model with a given speed, instead of the speed computed from the elapsed time.
+     */
+    private static class TestCopyProgressModel extends CopyProgressModel<Streamer<?>, Streamer<?>> {
+
+        private long speed;
+
+        @Override
+        public long getSpeed() {
+            return speed;
+        }
+    }
+
+    private class TestWorker extends Worker<WorkerModel<Object>, Object, ProgressModel> {
+
+        private TestWorker(TestActionModel actionModel) {
+            super(actionModel, null, actionModel.progressModel());
+            this.actionExecutors = ApplicationStatusBarTest.this.actionExecutors;
+        }
+
+        /**
+         * The test worker is not started in background: it is finished by running it synchronously.
+         */
+        @Override
+        public void start() {
+        }
+
+        @Override
+        protected void doWork() {
+        }
+    }
+
+    private class TestWorkerExecutor extends WorkerExecutor<TestActionModel, TestWorker> {
+
+        private static final String TEST_ACTION_ID = "test-copy";
+
+        private TestWorker lastWorker;
+
+        @Override
+        protected TestWorker createWorker(TestActionModel actionModel) {
+            lastWorker = new TestWorker(actionModel);
+            return lastWorker;
+        }
+
+        @Override
+        public String getHandledAction() {
+            return TEST_ACTION_ID;
+        }
+    }
+
+    private static class TestTranslator implements Translator {
+
+        @Override
+        public void init(Locale locale) {
+        }
+
+        @Override
+        public String translate(String key, Object... parameters) {
+            return format(key, parameters);
+        }
+
+        private static String format(String key, Object... parameters) {
+            return parameters.length == 0 ?
+                key :
+                key + Stream.of(parameters)
+                    .map(String::valueOf)
+                    .collect(joining(", ", "[", "]"));
+        }
+
+        @Override
+        public Optional<Locale> getLocale() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Map<String, Locale> getAvailableLocales() {
+            return emptyMap();
+        }
+    }
+
+    private static class TestIconInitializer extends IconInitializer {
+
+        private TestIconInitializer() {
+            super(null, null);
+        }
+
+        @Override
+        public void updateIcon(IconHolder... iconHolders) {
+        }
+    }
+}

@@ -16,7 +16,6 @@
 
 package org.cosinus.streamer.ui.action.progress;
 
-import org.cosinus.streamer.api.Streamer;
 import org.cosinus.streamer.ui.dialog.CopyProgressDialog;
 import org.cosinus.streamer.ui.dialog.StreamersProgressDialog;
 import org.cosinus.swing.action.execute.ActionModel;
@@ -30,8 +29,7 @@ import static org.cosinus.swing.boot.SwingApplicationFrame.applicationFrame;
 @Component
 public class ProgressFormHandler {
 
-    public <S extends Streamer, T extends Streamer>
-    CopyProgressDialog createCopyProgressDialog(ActionModel action, String workerId) {
+    public CopyProgressDialog createCopyProgressDialog(ActionModel action, String workerId) {
         return new CopyProgressDialog(applicationFrame, action, workerId);
     }
 

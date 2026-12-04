@@ -34,6 +34,7 @@ import java.util.List;
 
 import static java.util.function.Predicate.not;
 import static org.cosinus.streamer.ui.preference.StreamerPreferences.BIND_TREE;
+import static org.cosinus.streamer.ui.view.tree.TreeStreamerView.TREE_VIEW_NAME;
 import static org.cosinus.swing.boot.SwingApplicationFrame.applicationFrame;
 
 /**
@@ -79,7 +80,7 @@ public abstract class AbstractCopyAction<M extends CopyActionModel> implements S
 
     @Override
     public void run(M copyActionModel) {
-        if (preferences.booleanPreference(BIND_TREE)) {
+        if (!isCopyAllowed(copyActionModel)) {
             return;
         }
 
@@ -89,6 +90,11 @@ public abstract class AbstractCopyAction<M extends CopyActionModel> implements S
             .ifPresent(this::executeStreamerCopy);
     }
 
+    private boolean isCopyAllowed(final M copyActionModel) {
+        return !preferences.booleanPreference(BIND_TREE) ||
+            !TREE_VIEW_NAME.equals(copyActionModel.getSourceView().getName()) ||
+            !TREE_VIEW_NAME.equals(copyActionModel.getDestinationView().getName());
+    }
     public void executeStreamerCopy(final M copyAction) {
         actionExecutors.execute(copyAction);
     }
