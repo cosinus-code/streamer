@@ -133,7 +133,7 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
         iconLabel.setIcon(label.getIcon());
         label.setIcon(null);
 
-        progressBar.setVisible(item != null && !item.isTopItem() && !item.isParent());
+        progressBar.setVisible(isProgressVisible(item));
         ofNullable(item)
             .map(ViewItem::getStreamable)
             .map(this::getProgress)
@@ -159,6 +159,22 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
         if (progressBar.getPreferredSize().height != progressBarHeight) {
             progressBar.setPreferredSize(new Dimension(0, progressBarHeight));
         }
+    }
+
+    /**
+     * Check if the progress bar is visible for an item: only for a file whose copy is not finished,
+     * i.e. its size is still lower than its full size.
+     *
+     * @param item the item
+     * @return true if the progress bar is visible
+     */
+    static boolean isProgressVisible(ViewItem item) {
+        return ofNullable(item)
+            .filter(not(ViewItem::isTopItem))
+            .filter(not(ViewItem::isParent))
+            .map(ViewItem::getStreamable)
+            .filter(streamable -> streamable.getSize() < streamable.getFullSize())
+            .isPresent();
     }
 
     /**
