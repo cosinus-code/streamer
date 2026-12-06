@@ -174,7 +174,7 @@ public abstract class SambaStreamer<T> extends BaseFileStreamer<T>
     }
 
     @Override
-    public boolean rename(Path newPath) {
+    protected boolean renameFile(Path newPath) {
         if (newPath.getNameCount() <= 2 ||
             !connectionId().equals(sambaConnectionFactory.connectionKey(
                 sambaMainStreamer.hostName(newPath), sambaMainStreamer.shareName(newPath)))) {
@@ -196,7 +196,7 @@ public abstract class SambaStreamer<T> extends BaseFileStreamer<T>
     }
 
     @Override
-    public boolean delete(boolean moveToTrash) {
+    public boolean deleteFile(boolean moveToTrash) {
         return ofNullable(getRemote())
             .map(remote -> withConnection(connection -> connection.delete(remote, moveToTrash)))
             .orElse(false);

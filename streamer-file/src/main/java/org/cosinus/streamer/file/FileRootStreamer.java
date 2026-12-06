@@ -181,11 +181,6 @@ public class FileRootStreamer extends FileParentStreamer {
     }
 
     @Override
-    public boolean delete(boolean moveToTrash) {
-        return false;
-    }
-
-    @Override
     public boolean canDelete() {
         return false;
     }

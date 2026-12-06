@@ -56,12 +56,14 @@ public class CopyActionModel implements ActionModel, UIModel {
     private List<?> streamersToCopy;
 
     @Getter
+    @Setter
     private StreamerView<?> sourceView;
 
     @Getter
     private ParentStreamer<?> source;
 
     @Getter
+    @Setter
     private StreamerView<?> destinationView;
 
     @Getter

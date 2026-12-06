@@ -19,6 +19,7 @@ package org.cosinus.streamer.ui.view.table.details;
 import org.cosinus.streamer.api.Streamable;
 import org.cosinus.streamer.ui.view.ViewItem;
 import org.cosinus.streamer.ui.view.table.TableCellRenderer;
+import org.cosinus.swing.action.execute.ActionExecutors;
 import org.cosinus.swing.form.Panel;
 import org.cosinus.swing.form.ProgressBar;
 import org.cosinus.swing.format.FormatHandler;
@@ -48,14 +49,23 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
 
     public static final int PROGRESS_BAR_HEIGHT = 4;
 
+    /**
+     * The progress bar height in Nimbus look-and-feel,
+     * which paints nothing for a progress bar lower than 6 pixels.
+     */
+    public static final int NIMBUS_PROGRESS_BAR_HEIGHT = 8;
+
     public static final int PROGRESS_BAR_BOTTOM_MARGIN = 2;
 
     public static final Border CELL_BORDER = emptyBorder(0, CELL_HORIZONTAL_MARGIN, 0, CELL_HORIZONTAL_MARGIN);
 
-    public static final int PROGRESS_MAXIMUM = 1000;
+    public static final int PROGRESS_MAXIMUM = 100;
 
     @Autowired
     protected FormatHandler formatHandler;
+
+    @Autowired(required = false)
+    protected ActionExecutors actionExecutors;
 
     private final Panel cellPanel;
 
@@ -65,7 +75,7 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
 
     public DetailsCellRenderer() {
         progressBar = new ProgressBar(0, PROGRESS_MAXIMUM);
-        progressBar.setPreferredSize(new Dimension(0, PROGRESS_BAR_HEIGHT));
+        progressBar.setPreferredSize(new Dimension(0, getProgressBarHeight()));
         progressBar.setBorderPainted(false);
 
         iconLabel = new JLabel();
@@ -94,6 +104,8 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
                                       int column) {
 
         setBorder(null);
+        // the look-and-feel can change while the renderer is in use
+        updateProgressBarHeight();
 
         ofNullable(item)
             .filter(ViewItem::isTopItem)
@@ -124,10 +136,29 @@ public class DetailsCellRenderer extends TableCellRenderer<DetailsTable<?>> {
         progressBar.setVisible(item != null && !item.isTopItem() && !item.isParent());
         ofNullable(item)
             .map(ViewItem::getStreamable)
-            .ifPresent(streamable -> progressBar.setValue(getProgress(streamable)));
+            .map(this::getProgress)
+            .ifPresent(progressBar::setValue);
         cellPanel.setBackground(label.getBackground());
 
         return cellPanel;
+    }
+
+    /**
+     * Get the progress bar height for the current look-and-feel.
+     *
+     * @return the progress bar height
+     */
+    protected int getProgressBarHeight() {
+        return uiHandler != null && uiHandler.isLookAndFeelNimbus() ?
+            NIMBUS_PROGRESS_BAR_HEIGHT :
+            PROGRESS_BAR_HEIGHT;
+    }
+
+    private void updateProgressBarHeight() {
+        int progressBarHeight = getProgressBarHeight();
+        if (progressBar.getPreferredSize().height != progressBarHeight) {
+            progressBar.setPreferredSize(new Dimension(0, progressBarHeight));
+        }
     }
 
     /**

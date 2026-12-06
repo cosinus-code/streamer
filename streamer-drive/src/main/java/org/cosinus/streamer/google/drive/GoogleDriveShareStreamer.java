@@ -56,7 +56,7 @@ public class GoogleDriveShareStreamer extends GoogleDriveParentStreamer {
     }
 
     @Override
-    public boolean delete(boolean moveToTrash) {
+    public boolean deleteFile(boolean moveToTrash) {
         return googleDriveShareHandler.deleteGoogleDriveShare(googleDriveShare);
     }
 

@@ -53,8 +53,6 @@ public class ViewItem {
 
     private final Path realPath;
 
-    private final String description;
-
     private final boolean file;
 
     public ViewItem(Streamable streamable) {
@@ -73,8 +71,17 @@ public class ViewItem {
         this.iconRounded = streamable.isIconRounded();
         this.path = streamable.getPath();
         this.realPath = streamable.getRealPath();
-        this.description = streamable.getDescription();
         this.file = streamable.isFile();
+    }
+
+    /**
+     * Get the description of the streamable, read each time,
+     * so that it follows the changes of the streamable (e.g. its size while it is copied).
+     *
+     * @return the description of the streamable
+     */
+    public String getDescription() {
+        return streamable.getDescription();
     }
 
     public Value getDetail(int detailIndex) {

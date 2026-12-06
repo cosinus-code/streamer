@@ -19,12 +19,14 @@ package org.cosinus.streamer.ui.action.execute.move;
 import org.cosinus.streamer.api.Streamer;
 import org.cosinus.streamer.api.StreamerFilter;
 import org.cosinus.streamer.ui.action.execute.copy.CopyActionModel;
-import org.cosinus.streamer.ui.action.execute.copy.CopyWorker;
 import org.cosinus.streamer.ui.action.execute.copy.CopyUnit;
+import org.cosinus.streamer.ui.action.execute.copy.CopyWorker;
+import org.cosinus.streamer.ui.view.StreamerView;
 
 import java.util.List;
 
 import static java.util.Collections.singletonList;
+import static java.util.Optional.ofNullable;
 import static org.cosinus.stream.FlatStreamingStrategy.LEVEL_BOTTOM_UP;
 
 public class MoveWorker<S extends Streamer<?>, T extends Streamer<?>> extends CopyWorker<S, T> {
@@ -63,6 +65,22 @@ public class MoveWorker<S extends Streamer<?>, T extends Streamer<?>> extends Co
             streamerToMove.delete(false);
             moveWorkerModel.updateDeletedItems(singletonList(streamerToMove));
         }
+    }
+
+    /**
+     * Replace the view showing the source of the move (e.g. when the source view is recreated):
+     * the new view also receives the moved items deleted from the source.
+     *
+     * @param sourceView the new view showing the source of the move
+     */
+    @Override
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void setSourceView(final StreamerView<?> sourceView) {
+        super.setSourceView(sourceView);
+        // the deleted items go to the current worker model of the view, read when they are deleted
+        moveWorkerModel.setDeleteWorkerModel(items -> ofNullable(sourceView)
+            .map(StreamerView::getDeleteWorkerModel)
+            .ifPresent(viewWorkerModel -> viewWorkerModel.update(items)));
     }
 
     @Override

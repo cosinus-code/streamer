@@ -27,8 +27,10 @@ import org.cosinus.swing.file.FileHandler;
 import org.cosinus.swing.file.mimetype.MimeTypeResolver;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static java.util.Arrays.asList;
@@ -58,6 +60,11 @@ public abstract class BaseFileStreamer<T> implements Streamer<T> {
 
     protected List<Value> details;
 
+    /**
+     * True if the size detail follows the size of this file while it is being copied.
+     */
+    private volatile boolean sizeFollowed;
+
     public BaseFileStreamer() {
         injectContext(this);
         detailNames = TranslatableName.translatableNames(
@@ -83,10 +90,113 @@ public abstract class BaseFileStreamer<T> implements Streamer<T> {
             .orElse("");
     }
 
+    /**
+     * Get the detailed size of this file, followed by its full size if they are different
+     * (e.g. "...1 MB / 10 MB" while the file is being copied).
+     *
+     * @return the detailed size
+     */
     public String getDetailedSize() {
         return ofNullable(details().get(DETAIL_INDEX_SIZE))
-            .map(Object::toString)
+            .map(size -> getSavedFullSize()
+                .filter(fullSize -> !fullSize.equals(size.value()))
+                .map(fullSize -> size + " / " + new MemoryValue(fullSize))
+                .orElseGet(size::toString))
             .orElse(null);
+    }
+
+    /**
+     * Get the full size saved for this file (e.g. while it is being copied).
+     *
+     * @return the saved full size, or {@link Optional#empty()} if no full size is saved for this file
+     */
+    protected Optional<Long> getSavedFullSize() {
+        return ofNullable(getPath())
+            .map(fileHandler::getFullSize)
+            .filter(fullSize -> fullSize >= 0);
+    }
+
+    /**
+     * Get the size this file will have when complete (e.g. while it is being copied),
+     * read by the file handler from the full size file of this file.
+     *
+     * @return the size this file will have when complete, if set, otherwise its current size
+     */
+    @Override
+    public long getFullSize() {
+        return getSavedFullSize()
+            .orElseGet(this::getSize);
+    }
+
+    /**
+     * Set the size this file will have when complete (e.g. while it is being copied),
+     * saved by the file handler as text in the full size file of this file.
+     *
+     * @param fullSize the size this file will have when complete
+     */
+    @Override
+    public void setFullSize(long fullSize) {
+        ofNullable(getPath())
+            .ifPresent(path -> fileHandler.setFullSize(path, fullSize));
+    }
+
+    /**
+     * Reset the size this file will have when complete (e.g. when its copy is finished),
+     * by deleting the full size file of this file: the full size is the current size again.
+     */
+    @Override
+    public void resetFullSize() {
+        ofNullable(getPath())
+            .ifPresent(fileHandler::deleteFullSize);
+    }
+
+    /**
+     * Rename this file, and move its full size file, if any, to the new path when the file is renamed.
+     *
+     * @param newPath the new path of the file
+     * @return true if the file was renamed
+     */
+    @Override
+    public boolean rename(Path newPath) {
+        Path path = getPath();
+        boolean renamed = renameFile(newPath);
+        if (renamed && path != null && newPath != null) {
+            fileHandler.moveFullSize(path, newPath);
+        }
+        return renamed;
+    }
+
+    /**
+     * Rename this file.
+     * <p>
+     * By default, the file is not renamed.
+     *
+     * @param newPath the new path of the file
+     * @return true if the file was renamed
+     */
+    protected boolean renameFile(Path newPath) {
+        return false;
+    }
+
+    /**
+     * Delete this file.
+     * <p>
+     * By default, the file is not deleted.
+     *
+     * @param moveToTrash true to move the file to trash, if possible
+     * @return true if the file was deleted
+     */
+    @Override
+    public boolean delete(boolean moveToTrash) {
+        boolean deleted = deleteFile(moveToTrash);
+        if (deleted) {
+            resetFullSize();
+        }
+        return deleted;
+    }
+
+    public boolean deleteFile(boolean moveToTrash) {
+        return false;
     }
 
     @Override
@@ -97,6 +207,20 @@ public abstract class BaseFileStreamer<T> implements Streamer<T> {
     @Override
     public List<Value> details() {
         init();
+        // while the file is being copied, its size is read each time,
+        // and marked as computing until it reaches the full size
+        getSavedFullSize()
+            .ifPresentOrElse(fullSize -> {
+                long size = getSize();
+                details.set(DETAIL_INDEX_SIZE, new MemoryValue(size, size != fullSize));
+                sizeFollowed = true;
+            }, () -> {
+                // the copy finished, so the size from the last copy progress is replaced
+                if (sizeFollowed) {
+                    details.set(DETAIL_INDEX_SIZE, new MemoryValue(getSize(), isSizeComputing()));
+                    sizeFollowed = false;
+                }
+            });
         return details;
     }
 

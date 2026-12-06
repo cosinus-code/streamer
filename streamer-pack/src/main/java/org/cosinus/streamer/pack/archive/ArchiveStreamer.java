@@ -107,7 +107,7 @@ public abstract class ArchiveStreamer<T> extends BaseFileStreamer<T> {
     }
 
     @Override
-    public boolean delete(boolean moveToTrash) {
+    public boolean deleteFile(boolean moveToTrash) {
         return archivePackStreamer.delete(archiveEntry);
     }
 

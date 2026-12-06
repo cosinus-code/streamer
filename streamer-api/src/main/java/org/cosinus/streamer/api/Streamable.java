@@ -108,6 +108,26 @@ public interface Streamable {
         return getSize();
     }
 
+    /**
+     * Set the full size of this streamable, which is the size it will have when complete,
+     * e.g. the size of the source of a copy while the target is being copied.
+     * <p>
+     * By default, it is ignored: the full size is the current size.
+     *
+     * @param fullSize the full size
+     */
+    default void setFullSize(long fullSize) {
+    }
+
+    /**
+     * Reset the full size of this streamable, e.g. when its copy is finished:
+     * the full size is the current size again.
+     * <p>
+     * By default, it does nothing.
+     */
+    default void resetFullSize() {
+    }
+
     default long lastModified() {
         return 0;
     }

@@ -22,6 +22,8 @@ import org.cosinus.streamer.ui.view.StreamerEditor;
 import org.cosinus.streamer.ui.view.table.DataTable;
 import org.cosinus.streamer.ui.view.table.TableStreamerView;
 import org.cosinus.swing.icon.IconSize;
+import org.cosinus.swing.progress.ProgressListener;
+import org.cosinus.swing.progress.ProgressModel;
 
 import java.awt.*;
 import java.util.Optional;
@@ -33,8 +35,35 @@ public class DetailsView<T extends Streamable> extends TableStreamerView<T> {
 
     public static final String DETAILS_VIEW_NAME = "details";
 
+    /**
+     * Repaint the table on the progress of the copies to this view,
+     * so that the progress bars of the copied files follow their copy.
+     */
+    private final ProgressListener<ProgressModel> copyProgressListener = new ProgressListener<>() {
+        @Override
+        public void progressUpdated(ProgressModel progressModel) {
+            repaintTable();
+        }
+
+        @Override
+        public void progressFinished(ProgressModel progressModel) {
+            repaintTable();
+        }
+    };
+
     public DetailsView(PanelLocation location) {
         super(location);
+    }
+
+    @Override
+    public ProgressListener<ProgressModel> getCopyProgressListener() {
+        return copyProgressListener;
+    }
+
+    private void repaintTable() {
+        if (table != null) {
+            table.repaint();
+        }
     }
 
     @Override

@@ -31,7 +31,7 @@ import org.cosinus.streamer.api.expand.BinaryExpanderHandler;
 import org.cosinus.streamer.api.transform.TransformBinaryStreamerHandler;
 import org.cosinus.streamer.ui.action.progress.ProgressFormHandler;
 import org.cosinus.streamer.ui.view.ApplicationStatusBar;
-import org.cosinus.swing.action.execute.ActionModel;
+import org.cosinus.streamer.ui.view.StreamerView;
 import org.cosinus.swing.error.ActionException;
 import org.cosinus.swing.format.FormatHandler;
 import org.cosinus.swing.preference.Preferences;
@@ -39,13 +39,13 @@ import org.cosinus.swing.progress.ProgressListener;
 import org.cosinus.swing.progress.ProgressModel;
 import org.cosinus.swing.worker.PipelineWorker;
 import org.cosinus.swing.worker.Worker;
-import org.cosinus.swing.worker.WorkerListener;
 import org.cosinus.swing.worker.WorkerModel;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import static java.util.Optional.ofNullable;
@@ -98,6 +98,12 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
      */
     private volatile boolean runInBackground;
 
+    /**
+     * The progress listener of the view showing the destination of the copy, if any.
+     * It is replaced when the destination view is recreated (e.g. after changing the view type).
+     */
+    private volatile ProgressListener<ProgressModel> destinationViewProgressListener;
+
     public CopyWorker(CopyActionModel copyActionModel, WorkerModel<CopyUnit<S, T>> workerModel) {
         super(copyActionModel, workerModel, new CopyProgressModel());
         this.source = (ParentStreamer<S>) copyActionModel.getSource();
@@ -119,6 +125,78 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
             (ProgressListener) progressFormHandler.createCopyProgressDialog(actionModel, getId()) :
             (ProgressListener) applicationStatusBar;
         registerListener(progressListener);
+
+        // the destination view may show the progress of the copied files
+        destinationViewProgressListener = ofNullable(((CopyActionModel) actionModel).getDestinationView())
+            .map(StreamerView::getCopyProgressListener)
+            .orElse(null);
+        registerListener((ProgressListener) new DestinationViewProgressListener());
+    }
+
+    /**
+     * Check if this copy is to the destination shown in a view:
+     * the view is in the same panel location as the destination view of the copy and shows the same destination.
+     *
+     * @param view the view to check
+     * @return true if the copy is to the destination shown in the view
+     */
+    public boolean isCopyingTo(final StreamerView<?> view) {
+        CopyActionModel copyActionModel = (CopyActionModel) actionModel;
+        return view != null &&
+            copyActionModel.getDestinationView() != null &&
+            copyActionModel.getDestination() != null &&
+            view.getParentStreamer() != null &&
+            copyActionModel.getDestinationView().getCurrentLocation() == view.getCurrentLocation() &&
+            Objects.equals(copyActionModel.getDestination().getPath(), view.getParentStreamer().getPath());
+    }
+
+    /**
+     * Check if this copy is from the source shown in a view:
+     * the view is in the same panel location as the source view of the copy and shows the same source.
+     *
+     * @param view the view to check
+     * @return true if the copy is from the source shown in the view
+     */
+    public boolean isCopyingFrom(final StreamerView<?> view) {
+        CopyActionModel copyActionModel = (CopyActionModel) actionModel;
+        return view != null &&
+            copyActionModel.getSourceView() != null &&
+            copyActionModel.getSource() != null &&
+            view.getParentStreamer() != null &&
+            copyActionModel.getSourceView().getCurrentLocation() == view.getCurrentLocation() &&
+            Objects.equals(copyActionModel.getSource().getPath(), view.getParentStreamer().getPath());
+    }
+
+    /**
+     * Replace the view showing the source of the copy (e.g. when the source view is recreated):
+     * the new view receives the content changes and the reload when the copy is finished,
+     * instead of the previous source view.
+     *
+     * @param sourceView the new view showing the source of the copy
+     */
+    public void setSourceView(final StreamerView<?> sourceView) {
+        ((CopyActionModel) actionModel).setSourceView(sourceView);
+    }
+
+    /**
+     * Replace the view showing the destination of the copy (e.g. when the destination view is recreated):
+     * the new view receives the copied targets, the content changes, the reload when the copy is finished,
+     * and the copy progress, instead of the previous destination view.
+     *
+     * @param destinationView the new view showing the destination of the copy
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void setDestinationView(final StreamerView<?> destinationView) {
+        ((CopyActionModel) actionModel).setDestinationView(destinationView);
+        if (workerModel instanceof CopyWorkerModel copyWorkerModel) {
+            // the copied targets go to the current worker model of the view, read when they are copied
+            copyWorkerModel.setCopyWorkerModel(items -> ofNullable(destinationView)
+                .map(StreamerView::getCopyWorkerModel)
+                .ifPresent(viewWorkerModel -> viewWorkerModel.update(items)));
+        }
+        destinationViewProgressListener = ofNullable(destinationView)
+            .map(StreamerView::getCopyProgressListener)
+            .orElse(null);
     }
 
     @Override
@@ -152,6 +230,15 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
         return this::copyStreamer;
     }
 
+    /**
+     * Copy a streamer to its target.
+     * <p>
+     * When the copy is finished successfully, the full size of the target is reset,
+     * so that it is its current size again.
+     * When the copy fails or is aborted, the full size of the target is kept.
+     *
+     * @param copyUnit the streamer to copy and its target
+     */
     protected void copyStreamer(final CopyUnit<S, T> copyUnit) {
         S streamerToCopy = copyUnit.source();
         T streamerToCopyTo = copyUnit.target();
@@ -167,14 +254,39 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
             } catch (IOException | UncheckedIOException ex) {
                 throw new ActionException(ex, "act_copy_error", binarySource.getPath(), binaryTarget.getPath());
             }
+            // a failed or aborted copy throws an exception, so the copy finished successfully
+            resetFullSize(binaryTarget);
         } else if (!streamerToCopyTo.exists()) {
             streamerToCopyTo.save();
         }
     }
 
+    private void resetFullSize(Streamer<?> target) {
+        if (target != null) {
+            target.resetFullSize();
+        }
+    }
+
+    /**
+     * Create the target streamer of a streamer to copy.
+     * <p>
+     * The full size of the target is the size of the streamer to copy,
+     * so that the target shows its copy progress while it is being copied.
+     *
+     * @param streamerToCopy the streamer to copy
+     * @return the target streamer
+     */
     protected T targetStreamer(final S streamerToCopy) {
         Path targetPath = getTargetPath(streamerToCopy);
-        return destination.create(targetPath, streamerToCopy);
+        T target = destination.create(targetPath, streamerToCopy);
+        setFullSize(target, streamerToCopy);
+        return target;
+    }
+
+    private void setFullSize(Streamer<?> target, Streamer<?> streamerToCopy) {
+        if (target != null && !streamerToCopy.isParent()) {
+            target.setFullSize(streamerToCopy.getSize());
+        }
     }
 
     protected Path getTargetPath(final S streamerToCopy) {
@@ -212,6 +324,30 @@ public class CopyWorker<S extends Streamer<?>, T extends Streamer<?>>
     @Override
     protected Integer getDelay() {
         return preferences.booleanPreference(WAIT_FOR_COPY) && !runInBackground ? 0 : COPY_ASYNC_DELAY;
+    }
+
+    /**
+     * Progress listener which forwards the copy progress to the current destination view progress listener, if any
+     */
+    private class DestinationViewProgressListener implements ProgressListener<ProgressModel> {
+
+        @Override
+        public void progressStarted(ProgressModel progressModel) {
+            ofNullable(destinationViewProgressListener)
+                .ifPresent(listener -> listener.progressStarted(progressModel));
+        }
+
+        @Override
+        public void progressUpdated(ProgressModel progressModel) {
+            ofNullable(destinationViewProgressListener)
+                .ifPresent(listener -> listener.progressUpdated(progressModel));
+        }
+
+        @Override
+        public void progressFinished(ProgressModel progressModel) {
+            ofNullable(destinationViewProgressListener)
+                .ifPresent(listener -> listener.progressFinished(progressModel));
+        }
     }
 
     private class CopyBinaryListener implements PipelineListener<byte[]> {

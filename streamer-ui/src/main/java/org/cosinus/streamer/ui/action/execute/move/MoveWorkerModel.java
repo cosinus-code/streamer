@@ -28,7 +28,11 @@ import java.util.List;
 public class MoveWorkerModel<S extends Streamer<?>, T extends Streamer<?>>
     extends CopyWorkerModel<S, T> {
 
-    private final WorkerModel<S> deleteWorkerModel;
+    /**
+     * The worker model of the source view, updated with the deleted items.
+     * It is replaced when the source view is replaced (e.g. when the view is recreated).
+     */
+    private volatile WorkerModel<S> deleteWorkerModel;
 
     public MoveWorkerModel(final WorkerModel copyWorkerModel,
                            final WorkerModel deleteWorkerModel) {
@@ -36,7 +40,19 @@ public class MoveWorkerModel<S extends Streamer<?>, T extends Streamer<?>>
         this.deleteWorkerModel = deleteWorkerModel;
     }
 
+    /**
+     * Set the worker model of the source view to update with the deleted items.
+     *
+     * @param deleteWorkerModel the worker model of the source view
+     */
+    public void setDeleteWorkerModel(final WorkerModel deleteWorkerModel) {
+        this.deleteWorkerModel = deleteWorkerModel;
+    }
+
     public void updateDeletedItems(List<S> deletedItems) {
-        deleteWorkerModel.update(deletedItems);
+        WorkerModel<S> deleteWorkerModel = this.deleteWorkerModel;
+        if (deleteWorkerModel != null) {
+            deleteWorkerModel.update(deletedItems);
+        }
     }
 }

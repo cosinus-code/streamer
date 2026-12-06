@@ -77,12 +77,12 @@ public class SambaFolderStreamer extends SambaParentStreamer implements NetworkF
     }
 
     @Override
-    public boolean rename(Path newPath) {
+    protected boolean renameFile(Path newPath) {
         return false;
     }
 
     @Override
-    public boolean delete(boolean moveToTrash) {
+    public boolean deleteFile(boolean moveToTrash) {
         return false;
     }
 

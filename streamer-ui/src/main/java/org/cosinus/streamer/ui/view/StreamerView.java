@@ -17,7 +17,6 @@
 package org.cosinus.streamer.ui.view;
 
 import lombok.Getter;
-import lombok.Setter;
 import org.cosinus.streamer.api.ParentStreamer;
 import org.cosinus.streamer.api.Streamer;
 import org.cosinus.streamer.api.worker.SaveWorkerModel;
@@ -28,7 +27,9 @@ import org.cosinus.streamer.ui.action.execute.load.LoadActionExecutor;
 import org.cosinus.streamer.ui.action.execute.load.LoadActionModel;
 import org.cosinus.streamer.ui.action.execute.load.LoadWorkerModel;
 import org.cosinus.streamer.ui.menu.MenuHandler;
+import org.cosinus.streamer.ui.action.execute.copy.CopyWorker;
 import org.cosinus.swing.action.ActionController;
+import org.cosinus.swing.action.execute.ActionExecutors;
 import org.cosinus.swing.dialog.DialogHandler;
 import org.cosinus.swing.error.ErrorHandler;
 import org.cosinus.swing.file.FileHandler;
@@ -38,12 +39,16 @@ import org.cosinus.swing.form.control.Label;
 import org.cosinus.swing.icon.IconSize;
 import org.cosinus.swing.image.icon.IconInitializer;
 import org.cosinus.swing.image.worker.LoadIconsWorker;
+import org.cosinus.swing.progress.ProgressListener;
+import org.cosinus.swing.progress.ProgressModel;
 import org.cosinus.swing.menu.PopupMenu;
 import org.cosinus.swing.menu.RadioButtonMenuItem;
 import org.cosinus.swing.preference.Preferences;
 import org.cosinus.swing.progress.CustomProgressBar;
 import org.cosinus.swing.translate.Translator;
 import org.cosinus.swing.ui.ApplicationUIHandler;
+import org.cosinus.swing.worker.Worker;
+import org.cosinus.swing.worker.WorkerExecutor;
 import org.cosinus.swing.worker.WorkerListener;
 import org.cosinus.swing.worker.WorkerModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +63,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -68,6 +74,7 @@ import static java.awt.BorderLayout.SOUTH;
 import static java.awt.event.KeyEvent.VK_ESCAPE;
 import static java.util.Collections.emptyList;
 import static java.util.Optional.ofNullable;
+import static java.util.function.Predicate.not;
 import static org.cosinus.streamer.ui.action.CopyHereAction.COPY_HERE_ACTION_ID;
 import static org.cosinus.streamer.ui.action.GoToParentStreamerAction.GO_TO_PARENT_ACTION;
 import static org.cosinus.streamer.ui.action.LinkHereAction.LINK_HERE_ACTION_ID;
@@ -132,6 +139,9 @@ public abstract class StreamerView<T> extends Panel {
     @Autowired
     private FileHandler fileHandler;
 
+    @Autowired(required = false)
+    private ActionExecutors actionExecutors;
+
     @Getter
     protected final String id;
 
@@ -144,7 +154,6 @@ public abstract class StreamerView<T> extends Panel {
     @Getter
     protected CustomProgressBar loadingIndicator;
 
-    @Setter
     @Getter
     protected Streamer<T> parentStreamer;
 
@@ -498,6 +507,58 @@ public abstract class StreamerView<T> extends Panel {
     }
 
     public WorkerModel<T> getCopyWorkerModel() {
+        return null;
+    }
+
+    /**
+     * Set the streamer shown in this view,
+     * and become the source or destination view of the running copies (or moves) from or to it.
+     *
+     * @param parentStreamer the streamer shown in this view
+     */
+    public void setParentStreamer(Streamer<T> parentStreamer) {
+        this.parentStreamer = parentStreamer;
+        takeOverRunningCopies();
+    }
+
+    /**
+     * Become the source or destination view of the running copies (or moves) from or to the streamer shown in this view,
+     * which may have been started in a previous view replaced by this one (e.g. after changing the view type).
+     * As destination view, this view receives their copied targets, content changes, reload when finished and progress.
+     * As source view, this view receives their content changes, reload when finished and, for moves, the deleted items.
+     */
+    private void takeOverRunningCopies() {
+        getRunningCopies().forEach(copyWorker -> {
+            if (copyWorker.isCopyingFrom(this)) {
+                copyWorker.setSourceView(this);
+            }
+            if (copyWorker.isCopyingTo(this)) {
+                copyWorker.setDestinationView(this);
+            }
+        });
+    }
+
+    private List<CopyWorker<?, ?>> getRunningCopies() {
+        return ofNullable(actionExecutors)
+            .map(ActionExecutors::getActionExecutors)
+            .stream()
+            .flatMap(Collection::stream)
+            .filter(WorkerExecutor.class::isInstance)
+            .map(executor -> (WorkerExecutor<?, ?>) executor)
+            .<Worker<?, ?, ?>>flatMap(executor -> executor.getWorkers().stream())
+            .filter(CopyWorker.class::isInstance)
+            .map(CopyWorker.class::cast)
+            .filter(not(Worker::isDone))
+            .<CopyWorker<?, ?>>map(copyWorker -> copyWorker)
+            .toList();
+    }
+
+    /**
+     * Get the listener of the copies to this view, e.g. to show the progress of the copied files.
+     *
+     * @return the copy progress listener, or null if this view does not listen to the copies
+     */
+    public ProgressListener<ProgressModel> getCopyProgressListener() {
         return null;
     }
 

@@ -108,7 +108,7 @@ public abstract class FileStreamer<T> extends BaseFileStreamer<T> {
     }
 
     @Override
-    public boolean rename(Path newPath) {
+    protected boolean renameFile(Path newPath) {
         File newFile = newPath.toFile();
         if (newFile.exists()) {
             throw new StreamerException("rename.error.already.exist", newPath);
@@ -137,7 +137,7 @@ public abstract class FileStreamer<T> extends BaseFileStreamer<T> {
     }
 
     @Override
-    public boolean delete(boolean moveToTrash) {
+    public boolean deleteFile(boolean moveToTrash) {
         return fileHandler.delete(file, moveToTrash) && !file.exists();
     }
 
