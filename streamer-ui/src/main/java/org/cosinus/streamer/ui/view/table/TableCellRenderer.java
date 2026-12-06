@@ -37,8 +37,11 @@ import static java.awt.Color.gray;
 import static java.awt.Font.ITALIC;
 import static java.util.Optional.ofNullable;
 import static org.cosinus.streamer.ui.view.StreamerView.INACTIVE_COLOR_GRAY_FACTOR;
+import static org.cosinus.streamer.ui.view.StreamerView.INACTIVE_COLOR_VAIL_FACTOR;
 import static org.cosinus.streamer.ui.view.table.icon.IconTable.PREVIEW_CELL_SIZE;
 import static org.cosinus.swing.color.Colors.grayedColor;
+import static org.cosinus.swing.color.Colors.lightGrayedColor;
+import static org.cosinus.swing.color.Colors.veilColor;
 import static org.cosinus.swing.color.SystemColor.TABLE_SELECTION_INACTIVE_FOREGROUND;
 import static org.cosinus.swing.color.SystemColor.TREE_SELECTION_INACTIVE_BACKGROUND;
 import static org.cosinus.swing.context.ApplicationContextInjector.injectContext;
@@ -86,7 +89,7 @@ public abstract class TableCellRenderer<T extends DataTable<?>> extends DefaultT
         if (inactive) {
             component.setBackground(uiHandler.getColor(
                 TREE_SELECTION_INACTIVE_BACKGROUND,
-                grayedColor(table.getBackground(), INACTIVE_COLOR_GRAY_FACTOR)));
+                veilColor(getBackground(), INACTIVE_COLOR_VAIL_FACTOR)));
             component.setForeground(uiHandler.getColor(
                 TABLE_SELECTION_INACTIVE_FOREGROUND,
                 table.getForeground()));

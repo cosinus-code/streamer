@@ -90,6 +90,8 @@ public abstract class StreamerView<T> extends Panel {
 
     public static final float INACTIVE_COLOR_GRAY_FACTOR = 0.6f;
 
+    public static final int INACTIVE_COLOR_VAIL_FACTOR = 50;
+
     public static final String STATUS_ITEMS_COUNT_KEY = "status-items-count";
 
     public static final String STATUS_SELECTED_ITEMS_COUNT_KEY = "status-selected-items-count";

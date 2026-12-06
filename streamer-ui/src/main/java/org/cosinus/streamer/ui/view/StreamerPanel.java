@@ -21,7 +21,7 @@ import org.cosinus.streamer.ui.menu.MenuHandler;
 import org.cosinus.swing.form.Panel;
 import org.cosinus.swing.form.ProgressBar;
 import org.cosinus.swing.form.control.NoBorderButton;
-import org.cosinus.swing.form.control.TextField;
+import org.cosinus.swing.form.control.NoBorderTextField;
 import org.cosinus.swing.format.FormatHandler;
 import org.cosinus.swing.image.icon.IconInitializer;
 import org.cosinus.swing.preference.Preferences;
@@ -30,11 +30,11 @@ import org.cosinus.swing.ui.ApplicationUIHandler;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import javax.swing.*;
-import javax.swing.plaf.basic.BasicTextFieldUI;
 import java.awt.*;
 
 import static java.awt.BorderLayout.*;
 import static java.awt.Color.BLUE;
+import static java.awt.FlowLayout.RIGHT;
 import static java.awt.Font.BOLD;
 import static java.util.Optional.ofNullable;
 import static org.cosinus.streamer.ui.action.FindAndLoadStreamerAction.findAndLoadStreamer;
@@ -68,7 +68,7 @@ public class StreamerPanel extends Panel {
     @Autowired
     private IconInitializer iconInitializer;
 
-    private final TextField addressTop;
+    private final NoBorderTextField addressTop;
 
     private final JLabel freeSpaceLabel;
 
@@ -83,7 +83,7 @@ public class StreamerPanel extends Panel {
     private StreamerView<?> view;
 
     public StreamerPanel() {
-        this.addressTop = new TextField();
+        this.addressTop = new NoBorderTextField();
         this.freeSpaceMarker = new ProgressBar();
         this.freeSpaceLabel = new JLabel();
 
@@ -110,7 +110,7 @@ public class StreamerPanel extends Panel {
         freesSpacePanel.add(freeSpaceMarker, EAST);
         freesSpacePanel.setOpaque(false);
 
-        Panel favoritesPanel = new Panel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        Panel favoritesPanel = new Panel(new FlowLayout(RIGHT, 0, 0));
         favoritesPanel.add(addAsFavoriteButton);
         favoritesPanel.add(showFavoritesButton);
 
@@ -133,8 +133,6 @@ public class StreamerPanel extends Panel {
 
         freeSpaceLabel.setHorizontalAlignment(SwingConstants.RIGHT);
 
-        addressTop.setUI(new BasicTextFieldUI());
-        addressTop.setBorder(emptyBorder(3, 5, 3, 5));
         addressTop.setOpaque(false);
         addressTop.setFont(freeSpaceLabel.getFont().deriveFont(BOLD));
         addressTop.setForeground(freeSpaceLabel.getForeground());
