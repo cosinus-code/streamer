@@ -1,0 +1,71 @@
+/*
+ * Copyright 2025 Cosinus Software
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ */
+
+package org.cosinus.strim.ui.action.execute.delete;
+
+import org.cosinus.strim.api.Streamer;
+import org.cosinus.strim.ui.action.progress.ProgressFormHandler;
+import org.cosinus.strim.ui.view.StreamerViewHandler;
+import org.cosinus.swing.action.execute.ActionExecutor;
+import org.cosinus.swing.worker.WorkerExecutor;
+import org.cosinus.swing.worker.WorkerListener;
+import org.cosinus.swing.worker.WorkerModel;
+import org.springframework.stereotype.Component;
+
+import static org.cosinus.strim.ui.action.DeleteStreamerAction.DELETE_STREAMER_ACTION_ID;
+
+/**
+ * Implementation of {@link ActionExecutor} for deleting streamers based on {@link DeleteWorker}
+ */
+@Component
+public class DeleteStreamerExecutor extends WorkerExecutor<DeleteActionModel, DeleteWorker> {
+
+    protected final ProgressFormHandler progressFormHandler;
+
+    private final StreamerViewHandler streamerViewHandler;
+
+    protected DeleteStreamerExecutor(final ProgressFormHandler progressFormHandler,
+                                     final StreamerViewHandler streamerViewHandler) {
+        this.progressFormHandler = progressFormHandler;
+        this.streamerViewHandler = streamerViewHandler;
+    }
+
+    @Override
+    protected DeleteWorker createWorker(DeleteActionModel deleteModel) {
+        DeleteWorker deleteWorker =
+            new DeleteWorker(deleteModel, streamerViewHandler.getCurrentView().getDeleteWorkerModel());
+        deleteWorker.registerListener(new WorkerListener<>() {
+            @Override
+            public void workerUpdated(WorkerModel<Streamer<?>> workerModel) {
+                streamerViewHandler.getCurrentView().fireContentChanged();
+            }
+
+            @Override
+            public void workerFinished(WorkerModel<Streamer<?>> workerModel) {
+                streamerViewHandler.getCurrentView().reload();
+            }
+        });
+        deleteWorker.registerListener(
+            progressFormHandler.createStreamersProgressDialog(deleteModel, deleteWorker.getId()));
+        return deleteWorker;
+    }
+
+    @Override
+    public String getHandledAction() {
+        return DELETE_STREAMER_ACTION_ID;
+    }
+}

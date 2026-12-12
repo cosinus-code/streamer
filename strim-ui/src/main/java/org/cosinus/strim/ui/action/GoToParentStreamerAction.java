@@ -1,0 +1,84 @@
+/*
+ * Copyright 2025 Cosinus Software
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ */
+
+package org.cosinus.strim.ui.action;
+
+import org.cosinus.strim.api.Streamer;
+import org.cosinus.strim.ui.action.execute.load.LoadActionExecutor;
+import org.cosinus.strim.ui.action.execute.load.LoadActionModel;
+import org.cosinus.strim.ui.view.StreamerView;
+import org.cosinus.strim.ui.view.StreamerViewHandler;
+import org.cosinus.swing.action.SwingAction;
+import org.cosinus.swing.ui.ApplicationUIHandler;
+import org.springframework.stereotype.Component;
+
+import javax.swing.*;
+import java.util.Optional;
+
+import static java.awt.event.KeyEvent.VK_UP;
+import static java.util.Optional.ofNullable;
+import static org.cosinus.swing.image.icon.IconProvider.ICON_UP;
+
+/**
+ * Go to parent streamer action
+ */
+@Component
+public class GoToParentStreamerAction implements SwingAction {
+
+    public static final String GO_TO_PARENT_ACTION = "menu-go-parent";
+
+    private final ApplicationUIHandler uiHandler;
+
+    private final LoadActionExecutor loadActionExecutor;
+
+    private final StreamerViewHandler streamerViewHandler;
+
+    public GoToParentStreamerAction(final ApplicationUIHandler uiHandler,
+                                    final LoadActionExecutor loadActionExecutor,
+                                    final StreamerViewHandler streamerViewHandler) {
+        this.uiHandler = uiHandler;
+        this.loadActionExecutor = loadActionExecutor;
+        this.streamerViewHandler = streamerViewHandler;
+    }
+
+    @Override
+    public void run() {
+        StreamerView<?> currentStreamerView = streamerViewHandler.getCurrentView();
+        ofNullable(currentStreamerView.getParentStreamer())
+            .map(Streamer::getParent)
+            .map(parent -> new LoadActionModel(
+                currentStreamerView.getCurrentLocation(),
+                parent,
+                currentStreamerView.getCurrentItemIdentifier()))
+            .ifPresent(loadActionExecutor::execute);
+    }
+
+    @Override
+    public String getIconName() {
+        return ICON_UP;
+    }
+
+    @Override
+    public String getId() {
+        return GO_TO_PARENT_ACTION;
+    }
+
+    @Override
+    public Optional<KeyStroke> getKeyStroke() {
+        return Optional.of(uiHandler.getControlDownKeyStroke(VK_UP));
+    }
+}

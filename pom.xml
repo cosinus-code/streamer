@@ -10,24 +10,24 @@
         <version>4.0.0-SNAPSHOT</version>
     </parent>
 
-    <groupId>org.cosinuscode.streamer</groupId>
-    <artifactId>streamer-parent</artifactId>
+    <groupId>org.cosinuscode.strim</groupId>
+    <artifactId>strim-parent</artifactId>
     <version>1.0-SNAPSHOT</version>
     <modules>
-        <module>streamer-ui</module>
-        <module>streamer-api</module>
-        <module>streamer-file</module>
-        <module>streamer-network</module>
-        <module>streamer-ftp</module>
-        <module>streamer-samba</module>
-        <module>streamer-pack</module>
-        <module>streamer-database</module>
-        <module>streamer-geo</module>
-        <module>streamer-drive</module>
-        <module>streamer-strava</module>
+        <module>strim-ui</module>
+        <module>strim-api</module>
+        <module>strim-file</module>
+        <module>strim-network</module>
+        <module>strim-ftp</module>
+        <module>strim-samba</module>
+        <module>strim-pack</module>
+        <module>strim-database</module>
+        <module>strim-geo</module>
+        <module>strim-drive</module>
+        <module>strim-strava</module>
     </modules>
     <packaging>pom</packaging>
-    <name>Streamer Parent</name>
+    <name>Strim Parent</name>
 
     <properties>
         <spring-cloud.version>5.0.2</spring-cloud.version>
@@ -69,53 +69,53 @@
                 <version>${spring-swing.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-api</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-file</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-file</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-ftp</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-ftp</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-network</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-network</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-samba</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-samba</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-drive</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-drive</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-pack</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-pack</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-geo</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-geo</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-database</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-database</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.cosinuscode.streamer</groupId>
-                <artifactId>streamer-strava</artifactId>
+                <groupId>org.cosinuscode.strim</groupId>
+                <artifactId>strim-strava</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
